@@ -1,4 +1,8 @@
 apply plugin: "com.android.application"
+// WAJIB: android.builtInKotlin=false di gradle.properties, jadi plugin Kotlin
+// harus diterapkan eksplisit. Tanpa ini MainApplication.kt/MainActivity.kt
+// tidak ter-compile dan APK crash seketika (ClassNotFound) saat dibuka.
+apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
 def projectRoot = rootDir.getAbsoluteFile().getParentFile().getAbsolutePath()
