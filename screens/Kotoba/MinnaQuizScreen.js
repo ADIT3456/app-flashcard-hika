@@ -1,14 +1,18 @@
 // screens/Kotoba/MinnaQuizScreen.js
 // Tes kosakata Minna no Nihongo (Per Bab & Komprehensif Bab 1-50) — Pilihan Ganda
-
+// Tampilan mengikuti flashcard Kana (preview 02)
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet,
   ActivityIndicator, ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Speech from 'expo-speech';
+import { speakJapanese, stopSpeaking } from '../../utils/speech';
+import { Feather } from '@expo/vector-icons';
 import { getVocabItems, getVocabItemsByScope, updateBatchProgress, recordStudySession } from '../../db';
+import { colors, radius, shadow, shadowSmall } from '../../components/theme';
+import { ProgressBar, PillButton } from '../../components/ui';
+import Mascot from '../../components/Mascot';
 
 function shuffle(arr) {
   const a = [...arr];
@@ -57,7 +61,6 @@ export default function MinnaQuizScreen({ route, navigation }) {
     (async () => {
       try {
         let items = [];
-        // Muat juga distractor cadangan dari seluruh database agar selalu ada 4 opsi berbeda
         const allGlobal = await getVocabItems(null, 'random');
         if (scope === 'chapter' && unitId) {
           items = await getVocabItems(unitId, 'random');
@@ -66,7 +69,6 @@ export default function MinnaQuizScreen({ route, navigation }) {
         } else if (scope === 'n4') {
           items = await getVocabItemsByScope('n4', 20);
         } else {
-          // Bab 1-50 full test
           items = await getVocabItemsByScope('all_50', 25);
         }
 
@@ -88,7 +90,6 @@ export default function MinnaQuizScreen({ route, navigation }) {
   const currentOptions = useMemo(() => {
     if (!currentItem) return [];
     const correct = currentItem.meaning;
-    // Ambil opsi pengecoh dari allItems, dan fallback ke distractorPool jika kurang dari 4
     const available = [...allItems, ...distractorPool];
     const others = [...new Set(
       available.filter((x) => x.meaning && x.meaning !== correct).map((x) => x.meaning)
@@ -99,8 +100,8 @@ export default function MinnaQuizScreen({ route, navigation }) {
 
   const playAudio = (text) => {
     if (!text) return;
-    Speech.stop();
-    Speech.speak(text, { language: 'ja-JP', pitch: 1.0, rate: 0.85 });
+    stopSpeaking();
+    speakJapanese(text);
   };
 
   const handleSelect = (option) => {
@@ -109,7 +110,6 @@ export default function MinnaQuizScreen({ route, navigation }) {
     setSelectedOption(option);
     setIsAnswered(true);
 
-    // Audio native berbunyi saat memilih
     playAudio(currentItem.char);
 
     const newResult = {
@@ -125,7 +125,6 @@ export default function MinnaQuizScreen({ route, navigation }) {
     setResults(newResults);
 
     setTimeout(() => {
-      // Jika salah, masukkan lagi ke antrean belakang agar dilatih sampai hafal
       const newQueue = isCorrect ? queue : [...queue, currentItem];
       if (!isCorrect) setQueue(newQueue);
 
@@ -146,7 +145,7 @@ export default function MinnaQuizScreen({ route, navigation }) {
     if (finalResults.length > 0) {
       await updateBatchProgress('vocab', finalResults.map((r) => ({ itemId: r.itemId, isCorrect: r.isCorrect })));
       await recordStudySession({
-        mode: quiz_,
+        mode: 'quiz',
         module: 'vocab',
         score: finalResults.filter((r) => r.isCorrect).length,
         total: finalResults.length,
@@ -156,12 +155,22 @@ export default function MinnaQuizScreen({ route, navigation }) {
     }
   };
 
+  const header = (title, right) => (
+    <View style={s.header}>
+      <TouchableOpacity style={s.backBtn} activeOpacity={0.85} onPress={() => navigation.goBack()} accessibilityLabel="Keluar tes">
+        <Feather name="x" size={22} color={colors.ink} />
+      </TouchableOpacity>
+      <Text style={s.headerTitle} numberOfLines={1}>{title}</Text>
+      {right}
+    </View>
+  );
+
   if (loading || (!currentItem && !isFinished)) {
     return (
-      <SafeAreaView style={s.safe}>
+      <SafeAreaView style={s.safe} edges={['top']}>
         <View style={s.center}>
-          <ActivityIndicator size="large" color="#6366f1" />
-          <Text style={s.loadTxt}>Menyiapkan soal tes kosakata...</Text>
+          <ActivityIndicator size="large" color={colors.blue} />
+          <Text style={s.loadTxt}>Menyiapkan soal tes kosakata…</Text>
         </View>
       </SafeAreaView>
     );
@@ -174,80 +183,81 @@ export default function MinnaQuizScreen({ route, navigation }) {
     const wrongItems = [...new Map(results.filter((r) => !r.isCorrect).map((r) => [r.itemId, r])).values()];
 
     return (
-      <SafeAreaView style={s.safe}>
-        <View style={s.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={12}>
-            <Text style={s.exitTxt}>✕ Keluar</Text>
-          </TouchableOpacity>
-          <Text style={s.headerTitle}>Hasil Tes</Text>
-          <View style={{ minWidth: 56 }} />
-        </View>
+      <SafeAreaView style={s.safe} edges={['top']}>
+        <View style={s.body}>
+          {header('Hasil Tes', <View style={{ width: 48 }} />)}
+          <ScrollView contentContainerStyle={s.resultWrap} showsVerticalScrollIndicator={false}>
+            <Mascot size={130} />
+            <Text style={s.resultTitle}>Tes Selesai!</Text>
+            <Text style={s.resultSub}>{babName} · {testTitle}</Text>
 
-        <ScrollView contentContainerStyle={s.resultWrap}>
-          <Text style={s.resultEmoji}>{acc >= 80 ? '🎉' : acc >= 60 ? '👍' : '💪'}</Text>
-          <Text style={s.resultTitle}>Tes Selesai!</Text>
-          <Text style={s.resultSub}>{babName} • {testTitle}</Text>
-
-          <View style={s.scoreRow}>
-            <Text style={s.scoreBig}>{correctCount}</Text>
-            <Text style={s.scoreUnit}>/ {allItems.length} Benar ({acc}%)</Text>
-          </View>
-
-          <View style={s.pills}>
-            {[
-              ['Akurasi', `${acc}%`],
-              ['Benar', correctCount],
-              ['Perlu Ulang', wrongItems.length],
-            ].map(([l, v]) => (
-              <View key={l} style={s.pill}>
-                <Text style={[s.pillV, l === 'Perlu Ulang' && wrongItems.length > 0 ? { color: '#ef4444' } : {}]}>{v}</Text>
-                <Text style={s.pillL}>{l}</Text>
+            <View style={s.scoreCard}>
+              <View style={s.scoreRow}>
+                <Text style={s.scoreBig}>{correctCount}</Text>
+                <Text style={s.scoreUnit}>/ {allItems.length} Benar ({acc}%)</Text>
               </View>
-            ))}
-          </View>
-
-          {wrongItems.length > 0 && (
-            <View style={s.reviewBox}>
-              <Text style={s.reviewTitle}>Kosakata yang perlu diulang:</Text>
-              {wrongItems.map((w) => (
-                <TouchableOpacity
-                  key={w.itemId}
-                  style={s.reviewRow}
-                  onPress={() => playAudio(w.word)}
-                  activeOpacity={0.7}
-                >
-                  <View style={s.reviewLeft}>
-                    <Text style={s.reviewWord}>{w.word}</Text>
-                    <Text style={s.reviewReading}>
-                      {w.reading} {w.chapter ? `• ${w.chapter}` : ''}
-                    </Text>
+              <View style={s.pills}>
+                {[
+                  ['Akurasi', `${acc}%`, colors.blue],
+                  ['Benar', correctCount, colors.greenDark],
+                  ['Perlu Ulang', wrongItems.length, wrongItems.length > 0 ? colors.rose : colors.ink],
+                ].map(([l, v, c]) => (
+                  <View key={l} style={s.pill}>
+                    <Text style={[s.pillV, { color: c }]}>{v}</Text>
+                    <Text style={s.pillL} numberOfLines={1}>{l}</Text>
                   </View>
-                  <Text style={s.reviewMeaning}>{w.meaning}</Text>
-                  <Text style={s.reviewAudio}>🔊</Text>
-                </TouchableOpacity>
-              ))}
+                ))}
+              </View>
             </View>
-          )}
 
-          <TouchableOpacity
-            style={s.primaryBtn}
-            activeOpacity={0.85}
-            onPress={() => {
-              setCurrentIndex(0);
-              setResults([]);
-              setSelectedOption(null);
-              setIsAnswered(false);
-              setIsFinished(false);
-              setQueue(shuffle(allItems));
-              sessionStart.current = new Date().toISOString();
-            }}
-          >
-            <Text style={s.primaryBtnTxt}>Tes Ulang 🔄</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={s.secBtn} onPress={() => navigation.goBack()}>
-            <Text style={s.secBtnTxt}>Kembali</Text>
-          </TouchableOpacity>
-        </ScrollView>
+            {wrongItems.length > 0 && (
+              <View style={s.reviewBox}>
+                <Text style={s.reviewTitle}>Kosakata yang perlu diulang</Text>
+                {wrongItems.map((w) => (
+                  <TouchableOpacity
+                    key={w.itemId}
+                    style={s.reviewRow}
+                    onPress={() => playAudio(w.word)}
+                    activeOpacity={0.75}
+                  >
+                    <View style={s.reviewLeft}>
+                      <Text style={s.reviewWord} numberOfLines={1} adjustsFontSizeToFit>{w.word}</Text>
+                      <Text style={s.reviewReading} numberOfLines={1}>
+                        {w.reading}{w.chapter ? ` · ${w.chapter}` : ''}
+                      </Text>
+                    </View>
+                    <Text style={s.reviewMeaning} numberOfLines={2}>{w.meaning}</Text>
+                    <View style={s.reviewAudioBtn}>
+                      <Feather name="volume-2" size={17} color={colors.blue} />
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+
+            <PillButton
+              label="Tes Ulang"
+              icon="rotate-ccw"
+              onPress={() => {
+                setCurrentIndex(0);
+                setResults([]);
+                setSelectedOption(null);
+                setIsAnswered(false);
+                setIsFinished(false);
+                setQueue(shuffle(allItems));
+                sessionStart.current = new Date().toISOString();
+              }}
+              style={s.resultBtn}
+            />
+            <PillButton
+              label="Kembali"
+              icon="arrow-left"
+              variant="white"
+              onPress={() => navigation.goBack()}
+              style={s.resultBtn}
+            />
+          </ScrollView>
+        </View>
       </SafeAreaView>
     );
   }
@@ -257,137 +267,183 @@ export default function MinnaQuizScreen({ route, navigation }) {
   const isRepeat = currentIndex >= originalCount;
 
   return (
-    <SafeAreaView style={s.safe}>
-      <View style={s.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={12}>
-          <Text style={s.exitTxt}>✕ Keluar</Text>
-        </TouchableOpacity>
-        <Text style={s.headerTitle}>{babName}</Text>
-        <Text style={s.counter}>{Math.min(currentIndex + 1, originalCount)}/{originalCount}</Text>
-      </View>
-
-      <View style={s.progBg}><View style={[s.progFill, { width: `${progPct}%` }]} /></View>
-
+    <SafeAreaView style={s.safe} edges={['top']}>
       <View style={s.body}>
-        <View style={s.card}>
-          {isRepeat && (
-            <View style={s.repeatTag}>
-              <Text style={s.repeatTagTxt}>🔁 Ulangi</Text>
-            </View>
-          )}
+        {header(babName, (
+          <Text style={s.counter}>{Math.min(currentIndex + 1, originalCount)} / {originalCount}</Text>
+        ))}
+        <ProgressBar percent={progPct} color={colors.blue} height={8} />
 
-          {currentItem?.level_or_bab && (
-            <View style={s.chapterBadge}>
-              <Text style={s.chapterBadgeText}>{currentItem.level_or_bab}</Text>
-            </View>
-          )}
-
-          <TouchableOpacity onPress={() => playAudio(currentItem?.char)} activeOpacity={0.7} style={s.wordWrap}>
-            <Text style={s.wordTxt}>{currentItem?.char}</Text>
-            {currentItem?.romaji ? <Text style={s.readingTxt}>{currentItem.romaji}</Text> : null}
-            <Text style={s.audioHint}>🔊 ketuk untuk dengar audio</Text>
-          </TouchableOpacity>
-
-          <Text style={s.questionLabel}>Pilih arti bahasa Indonesia yang benar:</Text>
-        </View>
-
-        <View style={s.opts}>
-          {currentOptions.map((opt, idx) => {
-            const isSel = selectedOption === opt;
-            const isCorrectOpt = opt === currentItem?.meaning;
-            return (
+        <ScrollView contentContainerStyle={s.scrollBody} showsVerticalScrollIndicator={false}>
+          <View style={s.card}>
+            <View style={s.decorCircleTop} />
+            <View style={s.decorCircleBottom} />
+            <View style={s.cardTopRow}>
+              <View style={s.chipRow}>
+                {!!currentItem?.level_or_bab && (
+                  <View style={s.chip}>
+                    <Text style={s.chipText} numberOfLines={1}>{currentItem.level_or_bab}</Text>
+                  </View>
+                )}
+                {isRepeat && (
+                  <View style={[s.chip, s.repeatChip]}>
+                    <Feather name="repeat" size={12} color="#B7791F" />
+                    <Text style={[s.chipText, { color: '#B7791F' }]}>Ulangi</Text>
+                  </View>
+                )}
+              </View>
               <TouchableOpacity
-                key={idx}
-                style={[s.optBtn, isAnswered && (isCorrectOpt ? s.optOk : isSel ? s.optBad : null)]}
-                onPress={() => handleSelect(opt)}
-                disabled={isAnswered}
-                activeOpacity={0.8}
+                style={s.audioBtn}
+                activeOpacity={0.85}
+                onPress={() => playAudio(currentItem?.char)}
+                accessibilityLabel="Putar audio"
               >
-                <Text style={[s.optTxt, isAnswered && (isCorrectOpt ? s.optTxtOk : isSel ? s.optTxtBad : null)]}>
-                  {opt}
-                </Text>
+                <Feather name="volume-2" size={21} color={colors.blue} />
               </TouchableOpacity>
-            );
-          })}
-        </View>
+            </View>
+
+            <TouchableOpacity onPress={() => playAudio(currentItem?.char)} activeOpacity={0.75} style={s.wordWrap}>
+              <Text style={s.wordTxt} numberOfLines={2} adjustsFontSizeToFit>{currentItem?.char}</Text>
+              {!!currentItem?.romaji && (
+                <Text style={s.readingTxt} numberOfLines={1} adjustsFontSizeToFit>{currentItem.romaji}</Text>
+              )}
+              <View style={s.audioHintPill}>
+                <Feather name="volume-2" size={13} color={colors.muted} />
+                <Text style={s.audioHint}>Ketuk untuk dengar audio</Text>
+              </View>
+            </TouchableOpacity>
+
+            <Text style={s.questionLabel}>Pilih arti bahasa Indonesia yang benar:</Text>
+          </View>
+
+          <View style={s.opts}>
+            {currentOptions.map((opt, idx) => {
+              const isSel = selectedOption === opt;
+              const isCorrectOpt = opt === currentItem?.meaning;
+              const showOk = isAnswered && isCorrectOpt;
+              const showBad = isAnswered && isSel && !isCorrectOpt;
+              return (
+                <TouchableOpacity
+                  key={idx}
+                  style={[s.optBtn, showOk && s.optOk, showBad && s.optBad]}
+                  onPress={() => handleSelect(opt)}
+                  disabled={isAnswered}
+                  activeOpacity={0.85}
+                >
+                  <View style={[s.optLetter, showOk && s.optLetterOk, showBad && s.optLetterBad]}>
+                    <Text style={[s.optLetterTxt, (showOk || showBad) && { color: colors.white }]}>
+                      {String.fromCharCode(65 + idx)}
+                    </Text>
+                  </View>
+                  <Text
+                    style={[s.optTxt, showOk && s.optTxtOk, showBad && s.optTxtBad]}
+                    numberOfLines={3}
+                  >
+                    {opt}
+                  </Text>
+                  {showOk && <Feather name="check-circle" size={21} color={colors.greenDark} />}
+                  {showBad && <Feather name="x-circle" size={21} color={colors.rose} />}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {isAnswered && (
+            <View style={[
+              s.feedbackPill,
+              selectedOption === currentItem?.meaning ? s.feedbackOk : s.feedbackBad,
+            ]}>
+              <Feather
+                name={selectedOption === currentItem?.meaning ? 'check' : 'x'}
+                size={16}
+                color={selectedOption === currentItem?.meaning ? colors.greenDark : colors.rose}
+              />
+              <Text style={[
+                s.feedbackTxt,
+                { color: selectedOption === currentItem?.meaning ? colors.greenDark : colors.rose },
+              ]}>
+                {selectedOption === currentItem?.meaning
+                  ? 'Benar! Lanjut ke soal berikutnya…'
+                  : `Belum tepat, artinya “${currentItem?.meaning}”`}
+              </Text>
+            </View>
+          )}
+        </ScrollView>
       </View>
     </SafeAreaView>
   );
 }
 
 const s = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#fafafa' },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  loadTxt: { marginTop: 12, fontSize: 14, color: '#64748b' },
-  header: {
-    backgroundColor: '#fff', paddingHorizontal: 16, paddingVertical: 12,
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    borderBottomWidth: 1, borderBottomColor: '#f1f5f9',
-  },
-  exitTxt: { fontSize: 13, color: '#94a3b8', fontWeight: '600', minWidth: 56 },
-  headerTitle: { fontSize: 15, fontWeight: '800', color: '#0f172a', flex: 1, textAlign: 'center' },
-  counter: { fontSize: 13, color: '#64748b', fontWeight: '700', minWidth: 56, textAlign: 'right' },
-  progBg: { height: 4, backgroundColor: '#e2e8f0' },
-  progFill: { height: 4, backgroundColor: '#6366f1', borderRadius: 2 },
-  body: { flex: 1, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 8, justifyContent: 'space-between' },
-  card: {
-    backgroundColor: '#fff', borderRadius: 20, paddingVertical: 24, paddingHorizontal: 20,
-    alignItems: 'center', borderWidth: 1.5, borderColor: '#e2e8f0', elevation: 2,
-    shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.06, shadowRadius: 8,
-    position: 'relative',
-  },
-  repeatTag: {
-    position: 'absolute', top: 10, right: 12,
-    backgroundColor: '#fef3c7', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8,
-  },
-  repeatTagTxt: { fontSize: 10, fontWeight: '800', color: '#b45309' },
-  chapterBadge: {
-    position: 'absolute', top: 10, left: 12,
-    backgroundColor: '#f1f5f9', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8,
-  },
-  chapterBadgeText: { fontSize: 10, fontWeight: '700', color: '#475569' },
-  wordWrap: { alignItems: 'center', marginVertical: 8 },
-  wordTxt: { fontSize: 40, fontWeight: '800', color: '#0f172a', includeFontPadding: false, textAlign: 'center' },
-  readingTxt: { fontSize: 16, color: '#6366f1', fontWeight: '600', marginTop: 4, textAlign: 'center' },
-  audioHint: { fontSize: 11, color: '#94a3b8', marginTop: 6 },
-  questionLabel: { fontSize: 12, color: '#64748b', fontWeight: '600', marginTop: 4 },
-  opts: { gap: 10, marginBottom: 4 },
+  safe: { flex: 1, backgroundColor: colors.bg },
+  body: { flex: 1, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 24 },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32 },
+  loadTxt: { marginTop: 14, fontSize: 14, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted, textAlign: 'center' },
+  header: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
+  backBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', ...shadowSmall },
+  headerTitle: { flex: 1, minWidth: 0, textAlign: 'center', fontSize: 17, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink },
+  counter: { minWidth: 48, textAlign: 'right', fontSize: 14, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted },
+
+  scrollBody: { flexGrow: 1, paddingTop: 18, paddingBottom: 8 },
+  card: { backgroundColor: colors.white, borderRadius: 32, padding: 22, overflow: 'hidden', marginBottom: 18, ...shadow },
+  decorCircleTop: { position: 'absolute', top: -70, right: -60, width: 190, height: 190, borderRadius: 95, backgroundColor: colors.lightBlue, opacity: 0.65 },
+  decorCircleBottom: { position: 'absolute', bottom: -80, left: -70, width: 180, height: 180, borderRadius: 90, backgroundColor: colors.lightBlue, opacity: 0.5 },
+  cardTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, zIndex: 1 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, flex: 1, minWidth: 0 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: colors.lightBlue, paddingHorizontal: 13, paddingVertical: 8, borderRadius: radius.pill },
+  repeatChip: { backgroundColor: colors.cream },
+  chipText: { fontSize: 12, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue },
+  audioBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.lightBlue, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+
+  wordWrap: { alignItems: 'center', zIndex: 1, paddingVertical: 18 },
+  wordTxt: { fontSize: 46, lineHeight: 58, fontWeight: '700', color: colors.ink, includeFontPadding: false, textAlign: 'center', maxWidth: '100%' },
+  readingTxt: { fontSize: 17, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.blue, marginTop: 8, textAlign: 'center', maxWidth: '100%' },
+  audioHintPill: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.bg, paddingVertical: 8, paddingHorizontal: 13, borderRadius: radius.pill, marginTop: 16 },
+  audioHint: { fontSize: 12, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted },
+  questionLabel: { fontSize: 13, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted, textAlign: 'center', zIndex: 1 },
+
+  opts: { gap: 11 },
   optBtn: {
-    backgroundColor: '#fff', borderRadius: 14, paddingVertical: 14, paddingHorizontal: 16,
-    alignItems: 'center', borderWidth: 1.5, borderColor: '#e2e8f0', elevation: 1,
+    flexDirection: 'row', alignItems: 'center', gap: 13, backgroundColor: colors.white,
+    borderRadius: 26, paddingVertical: 16, paddingHorizontal: 17,
+    borderWidth: 2, borderColor: 'transparent', ...shadowSmall,
   },
-  optOk: { backgroundColor: '#dcfce7', borderColor: '#16a34a' },
-  optBad: { backgroundColor: '#fee2e2', borderColor: '#dc2626' },
-  optTxt: { fontSize: 14, fontWeight: '700', color: '#0f172a', textAlign: 'center' },
-  optTxtOk: { color: '#15803d' },
-  optTxtBad: { color: '#b91c1c' },
-  resultWrap: { flexGrow: 1, padding: 20, alignItems: 'center' },
-  resultEmoji: { fontSize: 56, marginBottom: 8, marginTop: 8 },
-  resultTitle: { fontSize: 24, fontWeight: '800', color: '#0f172a', marginBottom: 2 },
-  resultSub: { fontSize: 13, color: '#64748b', marginBottom: 16, textAlign: 'center' },
-  scoreRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6, marginBottom: 16 },
-  scoreBig: { fontSize: 40, fontWeight: '900', color: '#6366f1' },
-  scoreUnit: { fontSize: 16, fontWeight: '700', color: '#334155' },
-  pills: { flexDirection: 'row', gap: 10, marginBottom: 16, width: '100%' },
-  pill: { flex: 1, backgroundColor: '#fff', borderRadius: 14, paddingVertical: 12, alignItems: 'center', borderWidth: 1, borderColor: '#e2e8f0' },
-  pillV: { fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 2 },
-  pillL: { fontSize: 10, color: '#64748b', fontWeight: '600' },
-  reviewBox: { width: '100%', marginBottom: 16, borderRadius: 16, borderWidth: 1, borderColor: '#e2e8f0', overflow: 'hidden' },
-  reviewTitle: { fontSize: 12, fontWeight: '700', color: '#64748b', padding: 12, backgroundColor: '#f8fafc' },
-  reviewRow: {
-    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10,
-    borderTopWidth: 1, borderTopColor: '#f1f5f9', gap: 8,
+  optOk: { backgroundColor: colors.mint, borderColor: colors.green },
+  optBad: { backgroundColor: colors.pink, borderColor: colors.red },
+  optLetter: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.lightBlue, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  optLetterOk: { backgroundColor: colors.green },
+  optLetterBad: { backgroundColor: colors.red },
+  optLetterTxt: { fontSize: 14, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue },
+  optTxt: { flex: 1, minWidth: 0, fontSize: 15, lineHeight: 21, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.ink },
+  optTxtOk: { color: colors.greenDark },
+  optTxtBad: { color: colors.rose },
+
+  feedbackPill: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    borderRadius: radius.pill, paddingVertical: 13, paddingHorizontal: 18, marginTop: 16,
   },
-  reviewLeft: { flex: 1 },
-  reviewWord: { fontSize: 20, fontWeight: '800', color: '#0f172a' },
-  reviewReading: { fontSize: 12, color: '#6366f1', fontWeight: '600' },
-  reviewMeaning: { fontSize: 13, color: '#334155', fontWeight: '600', flex: 1, textAlign: 'right' },
-  reviewAudio: { fontSize: 18, marginLeft: 4 },
-  primaryBtn: {
-    backgroundColor: '#6366f1', width: '100%', paddingVertical: 15,
-    borderRadius: 14, alignItems: 'center', marginBottom: 10, marginTop: 8,
-  },
-  primaryBtnTxt: { color: '#fff', fontSize: 15, fontWeight: '700' },
-  secBtn: { width: '100%', paddingVertical: 12, alignItems: 'center' },
-  secBtnTxt: { color: '#94a3b8', fontSize: 14, fontWeight: '600' },
+  feedbackOk: { backgroundColor: colors.mint },
+  feedbackBad: { backgroundColor: colors.pink },
+  feedbackTxt: { flexShrink: 1, minWidth: 0, fontSize: 13, lineHeight: 18, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', textAlign: 'center' },
+
+  resultWrap: { flexGrow: 1, alignItems: 'center', paddingBottom: 16 },
+  resultTitle: { fontSize: 26, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink, marginTop: 14, marginBottom: 6, textAlign: 'center' },
+  resultSub: { fontSize: 14, lineHeight: 20, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.muted, textAlign: 'center', marginBottom: 24 },
+  scoreCard: { backgroundColor: colors.white, borderRadius: 30, padding: 22, alignItems: 'center', alignSelf: 'stretch', marginBottom: 18, ...shadow },
+  scoreRow: { flexDirection: 'row', alignItems: 'baseline', gap: 7, marginBottom: 18 },
+  scoreBig: { fontSize: 42, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue, includeFontPadding: false },
+  scoreUnit: { fontSize: 16, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.ink },
+  pills: { flexDirection: 'row', gap: 11, alignSelf: 'stretch' },
+  pill: { flex: 1, minWidth: 0, backgroundColor: colors.bg, borderRadius: 22, paddingVertical: 13, paddingHorizontal: 6, alignItems: 'center' },
+  pillV: { fontSize: 19, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', includeFontPadding: false },
+  pillL: { fontSize: 11, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted, marginTop: 3 },
+  reviewBox: { alignSelf: 'stretch', backgroundColor: colors.white, borderRadius: 28, padding: 18, marginBottom: 22, ...shadowSmall },
+  reviewTitle: { fontSize: 15, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink, marginBottom: 8 },
+  reviewRow: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingVertical: 11, borderTopWidth: 1, borderTopColor: colors.line },
+  reviewLeft: { flex: 1, minWidth: 0 },
+  reviewWord: { fontSize: 20, fontWeight: '700', color: colors.ink },
+  reviewReading: { fontSize: 12, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.blue, marginTop: 2 },
+  reviewMeaning: { flex: 1, minWidth: 0, fontSize: 13, lineHeight: 18, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.muted, textAlign: 'right' },
+  reviewAudioBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.lightBlue, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  resultBtn: { alignSelf: 'stretch', marginBottom: 12 },
 });

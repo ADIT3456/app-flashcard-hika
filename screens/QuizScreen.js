@@ -1,6 +1,10 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Feather } from '@expo/vector-icons';
+import { colors, radius, shadow, shadowSmall } from '../components/theme';
+import { ProgressBar, PillButton } from '../components/ui';
+import Mascot from '../components/Mascot';
 import { getCharacters, updateBatchProgress, recordStudySession } from '../db';
 
 function shuffle(arr) {
@@ -67,6 +71,7 @@ export default function QuizScreen({ route, navigation }) {
   }, [currentIndex, currentCard, pool]);
 
   const progress = questions.length > 0 ? (currentIndex + 1) / questions.length : 0;
+  const categoryLabel = category === 'hiragana' ? 'Hiragana' : category === 'katakana' ? 'Katakana' : 'Campuran';
 
   const handleSelectOption = (option) => {
     if (isAnswered || !currentCard) return;
@@ -125,10 +130,10 @@ export default function QuizScreen({ route, navigation }) {
 
   if (loading || !currentCard) {
     return (
-      <SafeAreaView style={styles.safe}>
-        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-          <ActivityIndicator size="large" color="#2563eb" />
-          <Text style={{ marginTop: 12, color: '#64748b' }}>Memuat soal kuis...</Text>
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <View style={styles.centerBox}>
+          <ActivityIndicator size="large" color={colors.blue} />
+          <Text style={styles.loadingText}>Memuat soal kuis...</Text>
         </View>
       </SafeAreaView>
     );
@@ -137,215 +142,284 @@ export default function QuizScreen({ route, navigation }) {
   if (isDone) {
     const percentage = Math.round((score / questions.length) * 100);
     return (
-      <SafeAreaView style={styles.safe}>
-        <View style={styles.resultContainer}>
-          <Text style={styles.resultEmoji}>{percentage >= 80 ? '🏆' : percentage >= 50 ? '👍' : '💪'}</Text>
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <ScrollView contentContainerStyle={styles.resultContainer} showsVerticalScrollIndicator={false}>
+          <Mascot size={140} />
           <Text style={styles.resultTitle}>Kuis Selesai!</Text>
-          <Text style={styles.scoreText}>
-            Skor: <Text style={styles.scoreHighlight}>{score}</Text> / {questions.length} ({percentage}%)
-          </Text>
           <Text style={styles.resultSub}>
             {percentage >= 80 ? 'Luar biasa! Penguasaanmu meningkat pesat.' : 'Terus berlatih untuk meningkatkan level mahir!'}
           </Text>
 
-          <View style={styles.actionCol}>
-            <TouchableOpacity
-              style={styles.retryBtn}
-              onPress={() => navigation.navigate('QuizSetup', { category })}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.retryBtnText}>Main Kuis Lagi 🔄</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.progressBtn}
-              onPress={() => navigation.navigate('ProgressTab')}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.progressBtnText}>Lihat Level Penguasaan 📊</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.homeBtn}
-              onPress={() => navigation.navigate('HomeMain')}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.homeBtnText}>Kembali ke Home</Text>
-            </TouchableOpacity>
+          <View style={styles.scoreCard}>
+            <View style={styles.scoreRow}>
+              <Text style={styles.scoreBig}>{score}</Text>
+              <Text style={styles.scoreUnit}>/ {questions.length} Benar ({percentage}%)</Text>
+            </View>
+            <ProgressBar percent={percentage} color={colors.blue} height={8} />
           </View>
-        </View>
+
+          <View style={styles.actionCol}>
+            <PillButton
+              label="Main Kuis Lagi"
+              icon="rotate-ccw"
+              onPress={() => navigation.navigate('QuizSetup', { category })}
+              style={styles.actionBtn}
+            />
+            <PillButton
+              label="Lihat Level Penguasaan"
+              icon="bar-chart-2"
+              variant="blue"
+              onPress={() => navigation.navigate('ProgressTab')}
+              style={styles.actionBtn}
+            />
+            <PillButton
+              label="Kembali ke Home"
+              icon="home"
+              variant="white"
+              onPress={() => navigation.navigate('HomeMain')}
+              style={styles.actionBtn}
+            />
+          </View>
+        </ScrollView>
       </SafeAreaView>
     );
   }
 
+  const answeredCorrectly = isAnswered && selectedOption === currentCard.romaji;
+
   return (
-    <SafeAreaView style={styles.safe}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={12}>
-          <Text style={styles.exitText}>✕ Keluar</Text>
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Kuis {category === 'hiragana' ? 'Hiragana' : category === 'katakana' ? 'Katakana' : 'Campuran'}</Text>
-        <Text style={styles.progressCounter}>{currentIndex + 1} / {questions.length}</Text>
-      </View>
-
-      {/* Progress Bar */}
-      <View style={styles.progressBarBg}>
-        <View style={[styles.progressBarFill, { width: `${Math.round(progress * 100)}%` }]} />
-      </View>
-
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.body}>
-        <Text style={styles.questionHint}>Pilih Romaji yang benar untuk karakter ini:</Text>
-
-        {/* Big Question Card (Visual Only - No Audio) */}
-        <View style={styles.questionCard}>
-          <Text style={styles.bigChar}>{currentCard?.char}</Text>
+        {/* Header */}
+        <View style={styles.header}>
+          <TouchableOpacity
+            style={styles.exitBtn}
+            onPress={() => navigation.goBack()}
+            activeOpacity={0.85}
+            accessibilityLabel="Keluar kuis"
+          >
+            <Feather name="x" size={22} color={colors.ink} />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle} numberOfLines={1}>Kuis {categoryLabel}</Text>
+          <Text style={styles.progressCounter}>{currentIndex + 1} / {questions.length}</Text>
         </View>
 
-        {/* 4 Multiple Choice Options */}
-        <View style={styles.optionsGrid}>
-          {currentOptions.map((opt, idx) => {
-            const isSelected = selectedOption === opt;
-            const isCorrectAnswer = opt === currentCard.romaji;
+        <ProgressBar percent={progress * 100} color={colors.blue} height={8} />
 
-            let btnStyle = styles.optionBtn;
-            let textStyle = styles.optionText;
+        <ScrollView contentContainerStyle={styles.scrollBody} showsVerticalScrollIndicator={false}>
+          {/* Big Question Card (Visual Only - No Audio) */}
+          <View style={styles.questionCard}>
+            <View style={styles.decorCircleTop} />
+            <View style={styles.decorCircleBottom} />
+            <View style={styles.chip}>
+              <Text style={styles.chipText}>{categoryLabel}</Text>
+            </View>
+            <Text style={styles.bigChar} numberOfLines={1} adjustsFontSizeToFit>{currentCard?.char}</Text>
+            <Text style={styles.questionHint}>Pilih Romaji yang benar untuk karakter ini:</Text>
+          </View>
 
-            if (isAnswered) {
-              if (isCorrectAnswer) {
-                btnStyle = [styles.optionBtn, styles.optionCorrect];
-                textStyle = [styles.optionText, styles.optionTextCorrect];
-              } else if (isSelected && !isCorrectAnswer) {
-                btnStyle = [styles.optionBtn, styles.optionWrong];
-                textStyle = [styles.optionText, styles.optionTextWrong];
-              }
-            }
+          {/* 4 Multiple Choice Options */}
+          <View style={styles.optionsGrid}>
+            {currentOptions.map((opt, idx) => {
+              const isSelected = selectedOption === opt;
+              const isCorrectAnswer = opt === currentCard.romaji;
+              const showOk = isAnswered && isCorrectAnswer;
+              const showBad = isAnswered && isSelected && !isCorrectAnswer;
 
-            return (
-              <TouchableOpacity
-                key={idx}
-                style={btnStyle}
-                onPress={() => handleSelectOption(opt)}
-                disabled={isAnswered}
-                activeOpacity={0.8}
-              >
-                <Text style={textStyle}>{opt}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+              return (
+                <TouchableOpacity
+                  key={idx}
+                  style={[styles.optionBtn, showOk && styles.optionCorrect, showBad && styles.optionWrong]}
+                  onPress={() => handleSelectOption(opt)}
+                  disabled={isAnswered}
+                  activeOpacity={0.85}
+                >
+                  <View style={[styles.optionLetter, showOk && styles.optionLetterOk, showBad && styles.optionLetterBad]}>
+                    <Text style={[styles.optionLetterText, (showOk || showBad) && styles.optionLetterTextActive]}>
+                      {String.fromCharCode(65 + idx)}
+                    </Text>
+                  </View>
+                  <Text
+                    style={[styles.optionText, showOk && styles.optionTextCorrect, showBad && styles.optionTextWrong]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                  >
+                    {opt}
+                  </Text>
+                  {showOk ? (
+                    <Feather name="check-circle" size={21} color={colors.greenDark} />
+                  ) : showBad ? (
+                    <Feather name="x-circle" size={21} color={colors.rose} />
+                  ) : (
+                    <View style={styles.optionIconSlot} />
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <View style={styles.feedbackArea}>
+            {isAnswered && (
+              <View style={[styles.feedbackPill, answeredCorrectly ? styles.feedbackOk : styles.feedbackBad]}>
+                <Feather
+                  name={answeredCorrectly ? 'check' : 'x'}
+                  size={16}
+                  color={answeredCorrectly ? colors.greenDark : colors.rose}
+                />
+                <Text style={[styles.feedbackText, { color: answeredCorrectly ? colors.greenDark : colors.rose }]}>
+                  {answeredCorrectly
+                    ? 'Benar! Lanjut ke soal berikutnya…'
+                    : `Belum tepat, romajinya “${currentCard.romaji}”`}
+                </Text>
+              </View>
+            )}
+          </View>
+        </ScrollView>
       </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#f8fafc' },
-  header: {
-    backgroundColor: '#fff',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e2e8f0',
+  safe: { flex: 1, backgroundColor: colors.bg },
+  centerBox: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32 },
+  loadingText: {
+    marginTop: 14, fontSize: 14, fontWeight: '700', fontFamily: 'Figtree_700Bold',
+    color: colors.muted, textAlign: 'center',
   },
-  exitText: { fontSize: 14, color: '#64748b', fontWeight: '600' },
-  headerTitle: { fontSize: 16, fontWeight: '700', color: '#1e293b' },
-  progressCounter: { fontSize: 14, color: '#64748b', fontWeight: '600' },
 
-  progressBarBg: { height: 5, backgroundColor: '#e2e8f0' },
-  progressBarFill: { height: 5, backgroundColor: '#2563eb', borderRadius: 3 },
+  body: { flex: 1, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 24 },
+  header: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
+  exitBtn: {
+    width: 48, height: 48, borderRadius: 24, backgroundColor: colors.white,
+    alignItems: 'center', justifyContent: 'center', flexShrink: 0, ...shadowSmall,
+  },
+  headerTitle: {
+    flex: 1, minWidth: 0, textAlign: 'center', fontSize: 17,
+    fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink,
+  },
+  progressCounter: {
+    minWidth: 48, flexShrink: 0, textAlign: 'right', fontSize: 14,
+    fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted,
+  },
 
-  body: { flex: 1, padding: 20, justifyContent: 'space-between' },
-  questionHint: { textAlign: 'center', color: '#64748b', fontSize: 14, marginTop: 4 },
-
+  scrollBody: { flexGrow: 1, paddingTop: 18, paddingBottom: 8 },
   questionCard: {
-    backgroundColor: '#fff',
-    borderRadius: 24,
-    height: 180,
+    backgroundColor: colors.white,
+    borderRadius: 32,
+    minHeight: 220,
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.06,
-    shadowRadius: 10,
-    elevation: 3,
-    marginVertical: 10,
+    padding: 22,
+    overflow: 'hidden',
+    marginBottom: 18,
+    ...shadow,
   },
+  decorCircleTop: {
+    position: 'absolute', top: -70, right: -60, width: 190, height: 190,
+    borderRadius: 95, backgroundColor: colors.lightBlue, opacity: 0.65,
+  },
+  decorCircleBottom: {
+    position: 'absolute', bottom: -80, left: -70, width: 180, height: 180,
+    borderRadius: 90, backgroundColor: colors.lightBlue, opacity: 0.5,
+  },
+  chip: {
+    alignSelf: 'flex-start',
+    backgroundColor: colors.lightBlue,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+    zIndex: 1,
+  },
+  chipText: { fontSize: 12, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue },
   bigChar: {
     fontSize: 96,
-    fontWeight: '800',
-    color: '#1e293b',
+    lineHeight: 116,
+    fontWeight: '800', fontFamily: 'Figtree_800ExtraBold',
+    color: colors.ink,
+    textAlign: 'center',
+    maxWidth: '100%',
     includeFontPadding: false,
+    zIndex: 1,
+  },
+  questionHint: {
+    fontSize: 13, lineHeight: 18, fontWeight: '700', fontFamily: 'Figtree_700Bold',
+    color: colors.muted, textAlign: 'center', zIndex: 1,
   },
 
-  optionsGrid: {
-    gap: 12,
-    marginBottom: 10,
-  },
+  optionsGrid: { gap: 11 },
   optionBtn: {
-    backgroundColor: '#fff',
-    borderRadius: 16,
-    paddingVertical: 16,
+    flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: '#cbd5e1',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 3,
-    elevation: 1,
+    gap: 13,
+    backgroundColor: colors.white,
+    borderRadius: 26,
+    paddingVertical: 16,
+    paddingHorizontal: 17,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    ...shadowSmall,
   },
-  optionText: { fontSize: 20, fontWeight: '700', color: '#1e293b' },
+  optionLetter: {
+    width: 36, height: 36, borderRadius: 18, backgroundColor: colors.lightBlue,
+    alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+  },
+  optionLetterOk: { backgroundColor: colors.green },
+  optionLetterBad: { backgroundColor: colors.red },
+  optionLetterText: { fontSize: 14, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue },
+  optionLetterTextActive: { color: colors.white },
+  optionText: {
+    flex: 1, minWidth: 0, textAlign: 'center',
+    fontSize: 19, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink,
+  },
+  optionIconSlot: { width: 21, flexShrink: 0 },
 
-  optionCorrect: {
-    backgroundColor: '#dcfce7',
-    borderColor: '#16a34a',
-  },
-  optionTextCorrect: { color: '#15803d' },
+  optionCorrect: { backgroundColor: colors.mint, borderColor: colors.green },
+  optionTextCorrect: { color: colors.greenDark },
+  optionWrong: { backgroundColor: colors.pink, borderColor: colors.red },
+  optionTextWrong: { color: colors.rose },
 
-  optionWrong: {
-    backgroundColor: '#fee2e2',
-    borderColor: '#dc2626',
+  feedbackArea: { minHeight: 62, justifyContent: 'center', paddingTop: 16 },
+  feedbackPill: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    borderRadius: radius.pill, paddingVertical: 13, paddingHorizontal: 18,
   },
-  optionTextWrong: { color: '#b91c1c' },
+  feedbackOk: { backgroundColor: colors.mint },
+  feedbackBad: { backgroundColor: colors.pink },
+  feedbackText: {
+    flexShrink: 1, minWidth: 0, fontSize: 13, lineHeight: 18,
+    fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', textAlign: 'center',
+  },
 
   resultContainer: {
-    flex: 1,
-    padding: 24,
+    flexGrow: 1,
+    paddingHorizontal: 20,
+    paddingTop: 24,
+    paddingBottom: 24,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  resultEmoji: { fontSize: 72, marginBottom: 16 },
-  resultTitle: { fontSize: 28, fontWeight: '800', color: '#0f172a', marginBottom: 8 },
-  scoreText: { fontSize: 22, color: '#334155', fontWeight: '700', marginBottom: 8 },
-  scoreHighlight: { color: '#2563eb', fontSize: 26 },
-  resultSub: { fontSize: 14, color: '#64748b', textAlign: 'center', marginBottom: 36, paddingHorizontal: 20 },
-
-  actionCol: { width: '100%', gap: 12 },
-  retryBtn: {
-    backgroundColor: '#2563eb',
-    paddingVertical: 16,
-    borderRadius: 16,
-    alignItems: 'center',
+  resultTitle: {
+    fontSize: 28, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold',
+    color: colors.ink, marginTop: 16, marginBottom: 8, textAlign: 'center',
   },
-  retryBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  progressBtn: {
-    backgroundColor: '#eff6ff',
-    paddingVertical: 16,
-    borderRadius: 16,
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: '#2563eb',
+  resultSub: {
+    fontSize: 14, lineHeight: 20, fontWeight: '600', fontFamily: 'Figtree_600SemiBold',
+    color: colors.muted, textAlign: 'center', marginBottom: 24, paddingHorizontal: 8,
   },
-  progressBtnText: { color: '#2563eb', fontSize: 16, fontWeight: '700' },
-  homeBtn: {
-    paddingVertical: 14,
-    alignItems: 'center',
+  scoreCard: {
+    backgroundColor: colors.white, borderRadius: 30, padding: 22,
+    alignSelf: 'stretch', marginBottom: 22, ...shadow,
   },
-  homeBtnText: { color: '#64748b', fontSize: 15, fontWeight: '600' },
+  scoreRow: {
+    flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center',
+    flexWrap: 'wrap', gap: 7, marginBottom: 18,
+  },
+  scoreBig: {
+    fontSize: 42, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold',
+    color: colors.blue, includeFontPadding: false,
+  },
+  scoreUnit: { fontSize: 16, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.ink },
+  actionCol: { alignSelf: 'stretch', gap: 12 },
+  actionBtn: { alignSelf: 'stretch' },
 });

@@ -84,4 +84,34 @@ CREATE TABLE IF NOT EXISTS study_sessions (
   started_at TEXT NOT NULL,
   finished_at TEXT NOT NULL
 );
+
+-- Aktivitas harian untuk streak, misi, heatmap, dan XP (redesign 06/08).
+-- Diisi dari recordStudySession; sesi lama di-backfill sekali saat init.
+-- Indeks paket audio VOICEVOX yang dibundel (offline).
+-- Diisi saat init dari assets/audio/index.js (AUDIO_META).
+CREATE TABLE IF NOT EXISTS audio_assets (
+  hash TEXT PRIMARY KEY,
+  text TEXT NOT NULL,
+  file TEXT NOT NULL,
+  speaker TEXT NOT NULL,
+  created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_audio_assets_text ON audio_assets(text);
+
+-- Progres Jalur Belajar (pelajaran ala Duolingo).
+CREATE TABLE IF NOT EXISTS lesson_progress (
+  lesson_id TEXT PRIMARY KEY,
+  completed_at TEXT,
+  best_accuracy INTEGER DEFAULT 0,
+  times_completed INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS daily_activity (
+  date TEXT PRIMARY KEY,
+  sessions INTEGER DEFAULT 0,
+  answers INTEGER DEFAULT 0,
+  correct INTEGER DEFAULT 0,
+  xp INTEGER DEFAULT 0,
+  updated_at TEXT
+);
 `;

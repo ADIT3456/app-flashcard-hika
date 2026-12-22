@@ -7,6 +7,7 @@ import { CURRENT_SCHEMA_VERSION, CREATE_TABLES_SQL } from './schema';
 import { HIRAGANA_DATA, KATAKANA_DATA } from './seeds/kanaSeed';
 import { MINNA_CHAPTERS } from './seeds/minnaSeed';
 import { JLPT_STARTER_QUESTIONS } from './seeds/jlptSeed';
+import { AUDIO_META, AUDIO_SPEAKER } from '../assets/audio/index';
 
 let dbInstance = null;
 let initPromise = null;
@@ -54,7 +55,40 @@ export async function initDatabase() {
     await seedJLPTData(db);
   }
 
-  // 5. Update versi skema
+  // 5. Backfill aktivitas harian dari sesi lama (sekali, bila tabel masih kosong)
+  const actCount = await db.getFirstAsync('SELECT COUNT(*) as cnt FROM daily_activity');
+  if (!actCount || actCount.cnt === 0) {
+    await db.execAsync(`
+      INSERT OR IGNORE INTO daily_activity (date, sessions, answers, correct, xp, updated_at)
+      SELECT substr(finished_at, 1, 10), COUNT(*), COALESCE(SUM(total), 0),
+             COALESCE(SUM(score), 0), COALESCE(SUM(score), 0) * 10, MAX(finished_at)
+      FROM study_sessions
+      GROUP BY substr(finished_at, 1, 10);
+    `);
+  }
+
+  // 6. Indeks paket audio VOICEVOX (offline) ke SQLite
+  const audioCount = await db.getFirstAsync('SELECT COUNT(*) as cnt FROM audio_assets');
+  if (!audioCount || audioCount.cnt !== AUDIO_META.length) {
+    const now = new Date().toISOString();
+    await db.withExclusiveTransactionAsync(async (txn) => {
+      await txn.execAsync('DELETE FROM audio_assets;');
+      for (const a of AUDIO_META) {
+        await txn.runAsync(
+          'INSERT OR REPLACE INTO audio_assets (hash, text, file, speaker, created_at) VALUES (?, ?, ?, ?, ?)',
+          [a.hash, a.text, a.file, AUDIO_SPEAKER, now]
+        );
+      }
+    });
+  }
+
+  // 7. Catat tanggal bergabung pertama kali (untuk layar Profil)
+  await db.runAsync(
+    `INSERT OR IGNORE INTO app_meta (key, value) VALUES ('joined_at', ?)`,
+    [new Date().toISOString()]
+  );
+
+  // 8. Update versi skema
   await db.runAsync(
     `INSERT INTO app_meta (key, value) VALUES ('schema_version', ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
@@ -489,6 +523,21 @@ export async function recordStudySession({ mode, module, score = 0, total = 0, s
      VALUES (?, ?, ?, ?, ?, ?)`,
     [mode, module, score, total, start, finish]
   );
+
+  // Aktivitas harian: 10 XP per jawaban benar/skor sesi.
+  const dayKey = localDateKey(new Date(finish));
+  await db.runAsync(
+    `INSERT INTO daily_activity (date, sessions, answers, correct, xp, updated_at)
+     VALUES (?, 1, ?, ?, ?, ?)
+     ON CONFLICT(date) DO UPDATE SET
+       sessions = sessions + 1,
+       answers = answers + excluded.answers,
+       correct = correct + excluded.correct,
+       xp = xp + excluded.xp,
+       updated_at = excluded.updated_at`,
+    [dayKey, total || 0, score || 0, (score || 0) * 10, finish]
+  );
+
   return res.lastInsertRowId;
 }
 
@@ -743,4 +792,270 @@ export async function getKatakanaWithExamples() {
   }
 
   return grouped;
+}
+
+// ============================================================
+// Profil, teman belajar, streak, misi & XP (preview 06/07/08)
+// Pengaturan disimpan di app_meta (key/value yang sudah ada):
+//   profile_name, companion_id, joined_at,
+//   bonus_xp, xp_spent, stars, claimed_missions (JSON), claimed_chest_week
+// XP sesi = 10 per skor/jawaban benar (daily_activity.xp).
+// ============================================================
+
+export function localDateKey(date = new Date()) {
+  const d = new Date(date);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function addDays(date, n) {
+  const d = new Date(date);
+  d.setDate(d.getDate() + n);
+  return d;
+}
+
+export async function getSetting(key, fallback = null) {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync('SELECT value FROM app_meta WHERE key = ?', [key]);
+  return row ? row.value : fallback;
+}
+
+export async function setSetting(key, value) {
+  const db = await getDatabase();
+  await db.runAsync(
+    `INSERT INTO app_meta (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    [key, String(value)]
+  );
+}
+
+async function getSettingInt(key) {
+  const v = parseInt(await getSetting(key, '0'), 10);
+  return Number.isFinite(v) ? v : 0;
+}
+
+/**
+ * Ringkasan profil & aktivitas asli untuk Profil/Misi/Beranda.
+ */
+export async function getProfileSummary() {
+  const db = await getDatabase();
+  const todayKey = localDateKey();
+
+  const [name, companionId, joinedAt, bonusXp, xpSpent, stars, avatarId, avatarPhoto] = await Promise.all([
+    getSetting('profile_name', ''),
+    getSetting('companion_id', 'hika'),
+    getSetting('joined_at', null),
+    getSettingInt('bonus_xp'),
+    getSettingInt('xp_spent'),
+    getSettingInt('stars'),
+    getSetting('avatar_id', 'face-yellow'),
+    getSetting('avatar_photo', ''),
+  ]);
+
+  const sessionRow = await db.getFirstAsync(
+    'SELECT COUNT(*) as sessions, COALESCE(SUM(score), 0) as score, COALESCE(SUM(total), 0) as total FROM study_sessions'
+  );
+  const activityRows = await db.getAllAsync(
+    'SELECT * FROM daily_activity ORDER BY date ASC'
+  );
+  const activityByDate = {};
+  let activityXp = 0;
+  for (const r of activityRows) {
+    activityByDate[r.date] = r;
+    activityXp += r.xp || 0;
+  }
+
+  // Streak: hari beruntun berakhir hari ini, atau kemarin bila hari ini belum belajar.
+  let streak = 0;
+  let cursor = new Date();
+  if (!activityByDate[todayKey]) cursor = addDays(cursor, -1);
+  while (activityByDate[localDateKey(cursor)]) {
+    streak += 1;
+    cursor = addDays(cursor, -1);
+  }
+  // Streak terpanjang dari seluruh riwayat aktivitas.
+  let longestStreak = 0;
+  let run = 0;
+  let prevKey = null;
+  for (const r of activityRows) {
+    if (prevKey && localDateKey(addDays(new Date(`${prevKey}T12:00:00`), 1)) === r.date) run += 1;
+    else run = 1;
+    longestStreak = Math.max(longestStreak, run);
+    prevKey = r.date;
+  }
+
+  // Minggu berjalan (Senin–Minggu) untuk stempel & lingkaran hari.
+  const now = new Date();
+  const mondayOffset = (now.getDay() + 6) % 7;
+  const monday = addDays(now, -mondayOffset);
+  const weekDays = Array.from({ length: 7 }, (_, i) => {
+    const d = addDays(monday, i);
+    const key = localDateKey(d);
+    return { key, active: !!activityByDate[key], isToday: key === todayKey, isFuture: key > todayKey };
+  });
+  const weekStamps = weekDays.filter((d) => d.active).length;
+  const weekKey = localDateKey(monday);
+
+  // Misi hari ini dari sesi & progres hari ini.
+  const todaySessions = await db.getAllAsync(
+    "SELECT module, COUNT(*) as cnt, COALESCE(SUM(total), 0) as answers, COALESCE(SUM(score), 0) as score FROM study_sessions WHERE date(finished_at, 'localtime') = ? GROUP BY module",
+    [todayKey]
+  );
+  const byModule = {};
+  for (const r of todaySessions) byModule[r.module] = r;
+  const vocabTodayRow = await db.getFirstAsync(
+    "SELECT COUNT(*) as cnt FROM progress WHERE item_type = 'vocab' AND date(last_practiced_at, 'localtime') = ?",
+    [todayKey]
+  );
+  const lessonDoneRow = await db.getFirstAsync(
+    'SELECT COUNT(*) as cnt FROM lesson_progress WHERE completed_at IS NOT NULL'
+  ).catch(() => null);
+  const jlptTodayRow = await db.getFirstAsync(
+    "SELECT COUNT(*) as cnt FROM progress WHERE item_type LIKE 'jlpt_%' AND date(last_practiced_at, 'localtime') = ?",
+    [todayKey]
+  );
+
+  let claimedMissions = [];
+  try {
+    claimedMissions = JSON.parse((await getSetting('claimed_missions', '[]')) || '[]');
+  } catch (e) {
+    claimedMissions = [];
+  }
+  const claimedChestWeek = await getSetting('claimed_chest_week', '');
+
+  const totalXp = activityXp + bonusXp;
+  return {
+    name: name || '',
+    companionId: companionId || 'hika',
+    avatarId: avatarId || 'face-yellow',
+    avatarPhoto: avatarPhoto || '',
+    joinedAt,
+    sessions: sessionRow ? sessionRow.sessions : 0,
+    totalAnswers: sessionRow ? sessionRow.total : 0,
+    totalCorrect: sessionRow ? sessionRow.score : 0,
+    totalXp,
+    xpSpent,
+    xpBalance: Math.max(0, totalXp - xpSpent),
+    stars,
+    streak,
+    longestStreak,
+    activeDays: activityRows.length,
+    activityByDate,
+    weekDays,
+    weekStamps,
+    weekKey,
+    chestClaimed: claimedChestWeek === weekKey,
+    claimedMissions,
+    lessonsCompleted: lessonDoneRow ? lessonDoneRow.cnt : 0,
+    today: {
+      lessonSessions: byModule.lesson ? byModule.lesson.cnt : 0,
+      kanaSessions: byModule.kana ? byModule.kana.cnt : 0,
+      vocabSessions: byModule.vocab ? byModule.vocab.cnt : 0,
+      jlptSessions: byModule.jlpt ? byModule.jlpt.cnt : 0,
+      vocabItems: vocabTodayRow ? vocabTodayRow.cnt : 0,
+      jlptItems: jlptTodayRow ? jlptTodayRow.cnt : 0,
+      answers: activityByDate[todayKey] ? activityByDate[todayKey].answers : 0,
+      xp: activityByDate[todayKey] ? activityByDate[todayKey].xp : 0,
+    },
+  };
+}
+
+/** Klaim bonus XP misi harian (sekali per misi per hari). */
+export async function claimMissionXp(missionId, xp) {
+  const todayKey = localDateKey();
+  const claimKey = `${todayKey}:${missionId}`;
+  let claimed = [];
+  try {
+    claimed = JSON.parse((await getSetting('claimed_missions', '[]')) || '[]');
+  } catch (e) {
+    claimed = [];
+  }
+  if (claimed.includes(claimKey)) return false;
+  claimed.push(claimKey);
+  const bonus = await getSettingInt('bonus_xp');
+  await setSetting('claimed_missions', JSON.stringify(claimed.slice(-120)));
+  await setSetting('bonus_xp', bonus + xp);
+  return true;
+}
+
+/** Klaim Peti Ajaib Mingguan (sekali per minggu, +100 XP). */
+export async function claimWeeklyChest(weekKey) {
+  const claimedWeek = await getSetting('claimed_chest_week', '');
+  if (claimedWeek === weekKey) return false;
+  const bonus = await getSettingInt('bonus_xp');
+  await setSetting('claimed_chest_week', weekKey);
+  await setSetting('bonus_xp', bonus + 100);
+  return true;
+}
+
+/** Tukar XP jadi Bintang Hika koleksi (50 XP per bintang). */
+export async function exchangeXpForStar(cost = 50) {
+  const summary = await getProfileSummary();
+  if (summary.xpBalance < cost) return false;
+  await setSetting('xp_spent', summary.xpSpent + cost);
+  await setSetting('stars', summary.stars + 1);
+  return true;
+}
+
+// ============================================================
+// Jalur Belajar (pelajaran ala Duolingo)
+// XP pelajaran masuk lewat recordStudySession(module='lesson'):
+// 10 XP per jawaban benar di daily_activity, tanpa bonus_xp tambahan,
+// jadi streak/misi terhitung sekali dan tidak dobel.
+// ============================================================
+
+/** Map progres pelajaran: { [lesson_id]: {completedAt, bestAccuracy, timesCompleted} } */
+export async function getLessonProgressMap() {
+  const db = await getDatabase();
+  await db.execAsync(`CREATE TABLE IF NOT EXISTS lesson_progress (
+    lesson_id TEXT PRIMARY KEY,
+    completed_at TEXT,
+    best_accuracy INTEGER DEFAULT 0,
+    times_completed INTEGER DEFAULT 0
+  );`);
+  const rows = await db.getAllAsync('SELECT * FROM lesson_progress');
+  const map = {};
+  for (const r of rows) {
+    map[r.lesson_id] = {
+      completedAt: r.completed_at,
+      bestAccuracy: r.best_accuracy || 0,
+      timesCompleted: r.times_completed || 0,
+    };
+  }
+  return map;
+}
+
+/**
+ * Selesaikan satu pelajaran: simpan progres + catat sesi (XP & streak).
+ * score = jumlah soal benar pada percobaan pertama, total = jumlah soal.
+ * Mengembalikan XP yang diperoleh (score x 10).
+ */
+export async function completeLesson({ lessonId, score = 0, total = 10, startedAt }) {
+  const db = await getDatabase();
+  const now = new Date().toISOString();
+  const accuracy = total > 0 ? Math.round((score / total) * 100) : 0;
+  await db.execAsync(`CREATE TABLE IF NOT EXISTS lesson_progress (
+    lesson_id TEXT PRIMARY KEY,
+    completed_at TEXT,
+    best_accuracy INTEGER DEFAULT 0,
+    times_completed INTEGER DEFAULT 0
+  );`);
+  await db.runAsync(
+    `INSERT INTO lesson_progress (lesson_id, completed_at, best_accuracy, times_completed)
+     VALUES (?, ?, ?, 1)
+     ON CONFLICT(lesson_id) DO UPDATE SET
+       completed_at = excluded.completed_at,
+       best_accuracy = MAX(best_accuracy, excluded.best_accuracy),
+       times_completed = times_completed + 1`,
+    [lessonId, now, accuracy]
+  );
+  await recordStudySession({
+    mode: lessonId,
+    module: 'lesson',
+    score,
+    total,
+    startedAt: startedAt || now,
+    finishedAt: now,
+  });
+  return { xp: score * 10, accuracy };
 }

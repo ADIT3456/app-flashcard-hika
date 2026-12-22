@@ -10,9 +10,9 @@ export const MASTERY_LEVELS = {
 };
 
 export const MASTERY_CONFIG = {
-  unlearned: { label: 'Belum', color: '#94a3b8', bg: '#f1f5f9', badge: '⚪' },
-  learning: { label: 'Sedang Belajar', color: '#d97706', bg: '#fef3c7', badge: '🟡' },
-  mastered: { label: 'Mahir', color: '#16a34a', bg: '#dcfce7', badge: '🟢' },
+  unlearned: { label: 'Belum', color: '#93A3C4', bg: '#E1EEFF', badge: '⚪' },
+  learning: { label: 'Sedang Belajar', color: '#E8930C', bg: '#FFF5D6', badge: '🟡' },
+  mastered: { label: 'Mahir', color: '#17A34A', bg: '#DDF7E9', badge: '🟢' },
 };
 
 /**

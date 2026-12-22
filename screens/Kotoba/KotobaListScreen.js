@@ -17,6 +17,10 @@ import {
   MASTERY_CONFIG,
 } from '../../utils/mastery';
 import { getContentUnits, getVocabProgressSummary } from '../../db';
+import { speakJapanese, stopSpeaking } from '../../utils/speech';
+import { Feather } from '@expo/vector-icons';
+import { colors, radius, shadow, shadowSmall, TAB_BAR_CLEARANCE } from '../../components/theme';
+import { ProgressBar, Segmented } from '../../components/ui';
 
 export default function KotobaListScreen({ navigation }) {
   const isFocused = useIsFocused();
@@ -39,6 +43,14 @@ export default function KotobaListScreen({ navigation }) {
   const [showCategoryModal, setShowCategoryModal] = useState(false);
 
   const categories = useMemo(() => getKotobaCategories(), []);
+
+  // Kata Hari Ini: dipilih deterministik dari data asli berdasarkan tanggal.
+  const wordOfDay = useMemo(() => {
+    if (!ALL_KOTOBA.length) return null;
+    const now = new Date();
+    const dayIndex = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
+    return ALL_KOTOBA[dayIndex % ALL_KOTOBA.length];
+  }, []);
 
   const refreshAll = async () => {
     try {
@@ -122,7 +134,7 @@ export default function KotobaListScreen({ navigation }) {
           <Text style={styles.minnaBabText}>{item.level_or_bab}</Text>
         </View>
         <Text style={styles.minnaWordCount}>
-          {item.sort_order <= 25 ? 'Level N5' : 'Level N4'} • {item.word_count || 5} Kosakata
+          {item.sort_order <= 25 ? 'Level N5' : 'Level N4'} · {item.word_count || 5} kosakata
         </Text>
       </View>
 
@@ -138,7 +150,7 @@ export default function KotobaListScreen({ navigation }) {
           })}
           activeOpacity={0.8}
         >
-          <Text style={styles.minnaDetailBtnText}>Materi 📖</Text>
+          <Feather name="book-open" size={16} color={colors.blue} /><Text style={styles.minnaDetailBtnText}>Materi</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -151,7 +163,7 @@ export default function KotobaListScreen({ navigation }) {
           })}
           activeOpacity={0.8}
         >
-          <Text style={styles.minnaFlashcardBtnText}>Kartu 🎴</Text>
+          <Feather name="layers" size={16} color={colors.ink} /><Text style={styles.minnaFlashcardBtnText}>Kartu</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -163,7 +175,7 @@ export default function KotobaListScreen({ navigation }) {
           })}
           activeOpacity={0.8}
         >
-          <Text style={styles.minnaQuizBtnText}>Tes 📝</Text>
+          <Feather name="edit-3" size={16} color={colors.rose} /><Text style={styles.minnaQuizBtnText}>Tes</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -189,7 +201,7 @@ export default function KotobaListScreen({ navigation }) {
               </View>
               <View style={[styles.masteryPill, { backgroundColor: config.bg }]}>
                 <Text style={[styles.masteryPillText, { color: config.color }]}>
-                  {config.badge} {config.label}
+                  {config.label}
                 </Text>
               </View>
             </View>
@@ -203,122 +215,142 @@ export default function KotobaListScreen({ navigation }) {
           onPress={() => handleToggleFav(item.id)}
           hitSlop={8}
         >
-          <Text style={{ fontSize: 20 }}>{isFav ? '⭐' : '☆'}</Text>
+          <Feather name="bookmark" size={21} color={isFav ? colors.amber : colors.faint} />
         </TouchableOpacity>
       </TouchableOpacity>
     );
   };
 
-  return (
-    <SafeAreaView style={styles.safe}>
-      {/* Top Header */}
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Kamus & Materi Kosakata</Text>
-      </View>
-
-      {/* Segmented Mode Switcher */}
-      <View style={styles.tabSwitcher}>
-        <TouchableOpacity
-          style={[styles.tabBtn, activeTab === 'minna' && styles.tabBtnActive]}
-          onPress={() => setActiveTab('minna')}
-          activeOpacity={0.85}
-        >
-          <Text style={[styles.tabText, activeTab === 'minna' && styles.tabTextActive]}>
-            📚 50 Bab Minna
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.tabBtn, activeTab === 'thematic' && styles.tabBtnActive]}
-          onPress={() => setActiveTab('thematic')}
-          activeOpacity={0.85}
-        >
-          <Text style={[styles.tabText, activeTab === 'thematic' && styles.tabTextActive]}>
-            🗂️ 1000 Kosakata Tematik
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Progress Card */}
+  const listHeader = (
+    <View>
       {activeTab === 'minna' ? (
         <>
           <View style={styles.progressCard}>
             <View style={styles.progressTop}>
-              <Text style={styles.progressHeading}>Kurikulum 50 Bab Minna no Nihongo</Text>
-              <Text style={styles.progressPercent}>{minnaStats.percentage}% Mahir</Text>
+              <Text style={styles.progressHeading}>Kurikulum Minna no Nihongo</Text>
+              <Text style={styles.progressPercent}>{minnaStats.percentage}% mahir</Text>
             </View>
-            <View style={styles.barBg}>
-              <View style={[styles.barFill, { width: `${minnaStats.percentage}%` }]} />
-            </View>
+            <ProgressBar percent={minnaStats.percentage} />
             <Text style={styles.progressSubtext}>
               Mencakup Bab 1–25 (N5 Dasar) & Bab 26–50 (N4 Pra-Menengah)
             </Text>
           </View>
 
-          {/* Banner Tes Hafalan Kosakata 50 Bab */}
+          {!!wordOfDay && (
+            <View style={styles.wordDayCard}>
+              <View style={styles.wordDayCircle} />
+              <Text style={styles.wordDayKicker}>KATA HARI INI</Text>
+              <View style={styles.wordDayRow}>
+                <Text style={styles.wordDayKanji}>{wordOfDay.word}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.wordDayReading}>{wordOfDay.reading} · {wordOfDay.romaji}</Text>
+                  <Text style={styles.wordDayMeaning}>{wordOfDay.meaning_id}</Text>
+                  {!!wordOfDay.example_jp && (
+                    <Text style={styles.wordDayExample} numberOfLines={2}>
+                      {wordOfDay.example_jp}{wordOfDay.example_id ? ` · ${wordOfDay.example_id}` : ''}
+                    </Text>
+                  )}
+                </View>
+                <View style={styles.wordDayActions}>
+                  <TouchableOpacity
+                    style={styles.wordDayAudio}
+                    activeOpacity={0.8}
+                    onPress={() => { stopSpeaking(); speakJapanese(wordOfDay.reading || wordOfDay.word); }}
+                  >
+                    <Feather name="volume-2" size={20} color="#C98A00" />
+                  </TouchableOpacity>
+                  <TouchableOpacity activeOpacity={0.8} onPress={() => handleToggleFav(wordOfDay.id)} hitSlop={8}>
+                    <Feather name="bookmark" size={23} color={favoritesMap[wordOfDay.id] ? colors.amber : '#D9A62E'} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          )}
+
           <View style={styles.grandQuizCard}>
-            <View style={styles.grandQuizHeader}>
-              <Text style={styles.grandQuizIcon}>🎯</Text>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.grandQuizTitle}>Tes Hafalan Kosakata Bab 1–50</Text>
-                <Text style={styles.grandQuizDesc}>
-                  Uji sejauh mana hafalan kosakatamu dengan pilihan ganda acak
-                </Text>
-              </View>
-            </View>
+            <View style={styles.grandQuizCircle} />
+            <Text style={styles.grandQuizKicker}>TES HAFALAN</Text>
+            <Text style={styles.grandQuizTitle}>Tes Hafalan Bab 1–50</Text>
+            <Text style={styles.grandQuizDesc}>Uji hafalan kosakata dengan pilihan ganda acak.</Text>
             <View style={styles.grandQuizBtnRow}>
-              <TouchableOpacity
-                style={styles.grandQuizBtnAll}
-                onPress={() => navigation.navigate('MinnaQuiz', { scope: 'all_50' })}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.grandQuizBtnAllText}>Tes Semua (Bab 1–50) 🚀</Text>
+              <TouchableOpacity style={styles.grandQuizBtnSub} activeOpacity={0.85} onPress={() => navigation.navigate('MinnaQuiz', { scope: 'n5' })}>
+                <Text style={styles.grandQuizBtnSubText}>N5 · 1–25</Text>
               </TouchableOpacity>
-              <View style={styles.grandQuizSubRow}>
-                <TouchableOpacity
-                  style={styles.grandQuizBtnSub}
-                  onPress={() => navigation.navigate('MinnaQuiz', { scope: 'n5' })}
-                  activeOpacity={0.85}
-                >
-                  <Text style={styles.grandQuizBtnSubText}>N5 (Bab 1–25)</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.grandQuizBtnSub}
-                  onPress={() => navigation.navigate('MinnaQuiz', { scope: 'n4' })}
-                  activeOpacity={0.85}
-                >
-                  <Text style={styles.grandQuizBtnSubText}>N4 (Bab 26–50)</Text>
-                </TouchableOpacity>
-              </View>
+              <TouchableOpacity style={[styles.grandQuizBtnSub, styles.grandQuizBtnGhost]} activeOpacity={0.85} onPress={() => navigation.navigate('MinnaQuiz', { scope: 'n4' })}>
+                <Text style={[styles.grandQuizBtnSubText, { color: colors.white }]}>N4 · 26–50</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.grandQuizBtnAll} activeOpacity={0.85} onPress={() => navigation.navigate('MinnaQuiz', { scope: 'all_50' })}>
+                <Text style={styles.grandQuizBtnAllText}>Semua</Text>
+                <Feather name="arrow-right" size={17} color={colors.ink} />
+              </TouchableOpacity>
             </View>
+          </View>
+
+          <View style={styles.countRow}>
+            <Text style={styles.countTitle}>Daftar Bab</Text>
+            <Text style={styles.countText}>{filteredMinnaUnits.length} bab · N5–N4</Text>
           </View>
         </>
       ) : (
-        <View style={styles.progressCard}>
-          <View style={styles.progressTop}>
-            <Text style={styles.progressHeading}>1000 Kosakata Tematik</Text>
-            <Text style={styles.progressPercent}>{thematicStats.percent}% ({thematicStats.mastered}/{thematicStats.total})</Text>
+        <>
+          <View style={styles.progressCard}>
+            <View style={styles.progressTop}>
+              <Text style={styles.progressHeading}>1000 Kosakata Tematik</Text>
+              <Text style={styles.progressPercent}>{thematicStats.percent}% mahir</Text>
+            </View>
+            <ProgressBar percent={thematicStats.percent} />
+            <Text style={styles.progressSubtext}>
+              {thematicStats.mastered}/{thematicStats.total} kata · 30 kategori tematik N5 & N4
+            </Text>
           </View>
-          <View style={styles.barBg}>
-            <View style={[styles.barFill, { width: `${thematicStats.percent}%` }]} />
+          <View style={styles.countRow}>
+            <Text style={styles.countTitle}>Daftar Kata</Text>
+            <Text style={styles.countText}>{filteredWords.length} kata</Text>
           </View>
-          <Text style={styles.progressSubtext}>30 Kategori Kosakata Tematik N5 & N4</Text>
-        </View>
+        </>
       )}
+    </View>
+  );
 
-      {/* Search Input */}
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={styles.header}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.headerTitle}>Kotoba</Text>
+          <Text style={styles.headerSub}>Kamus & materi kosakata</Text>
+        </View>
+        <TouchableOpacity
+          style={styles.bookmarkBtn}
+          activeOpacity={0.8}
+          onPress={() => { setActiveTab('thematic'); setOnlyFavorites((v) => !v); }}
+        >
+          <Feather name="bookmark" size={22} color={onlyFavorites ? colors.amber : colors.ink} />
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.segmentedWrap}>
+        <Segmented
+          value={activeTab}
+          onChange={setActiveTab}
+          options={[
+            { id: 'minna', label: '50 Bab Minna' },
+            { id: 'thematic', label: '1000 Tematik' },
+          ]}
+        />
+      </View>
+
       <View style={styles.searchContainer}>
+        <Feather name="search" size={18} color={colors.faint} />
         <TextInput
           style={styles.searchInput}
           placeholder={activeTab === 'minna' ? 'Cari judul bab atau topik...' : 'Cari kanji, reading, romaji, arti...'}
-          placeholderTextColor="#94a3b8"
+          placeholderTextColor={colors.faint}
           value={search}
           onChangeText={setSearch}
           clearButtonMode="while-editing"
         />
       </View>
 
-      {/* Sub Filters */}
       {activeTab === 'minna' ? (
         <View style={styles.filterBar}>
           {[
@@ -344,53 +376,41 @@ export default function KotobaListScreen({ navigation }) {
             onPress={() => setShowCategoryModal(true)}
           >
             <Text style={[styles.filterChipText, selectedCategory !== 'all' && styles.filterChipTextActive]}>
-              {selectedCategory === 'all' ? '📁 Semua Kategori' : categories.find((c) => c.id === selectedCategory)?.labelID || 'Kategori'}
+              {selectedCategory === 'all' ? 'Semua Kategori' : categories.find((c) => c.id === selectedCategory)?.labelID || 'Kategori'}
             </Text>
           </TouchableOpacity>
-
           <TouchableOpacity
             style={[styles.filterChipSmall, selectedLevel === 'N5' && styles.filterChipActive]}
             onPress={() => setSelectedLevel(selectedLevel === 'N5' ? 'all' : 'N5')}
           >
             <Text style={[styles.filterChipText, selectedLevel === 'N5' && styles.filterChipTextActive]}>N5</Text>
           </TouchableOpacity>
-
           <TouchableOpacity
             style={[styles.filterChipSmall, selectedLevel === 'N4' && styles.filterChipActive]}
             onPress={() => setSelectedLevel(selectedLevel === 'N4' ? 'all' : 'N4')}
           >
             <Text style={[styles.filterChipText, selectedLevel === 'N4' && styles.filterChipTextActive]}>N4</Text>
           </TouchableOpacity>
-
           <TouchableOpacity
             style={[styles.filterChipSmall, onlyFavorites && styles.filterChipActive]}
             onPress={() => setOnlyFavorites(!onlyFavorites)}
           >
-            <Text style={{ fontSize: 13 }}>⭐</Text>
+            <Feather name="bookmark" size={15} color={onlyFavorites ? colors.blue : colors.muted} />
           </TouchableOpacity>
         </View>
       )}
 
-      {/* Word / Chapter Count */}
-      <View style={styles.countRow}>
-        <Text style={styles.countText}>
-          {activeTab === 'minna'
-            ? `Menampilkan ${filteredMinnaUnits.length} Bab`
-            : `Menampilkan ${filteredWords.length} kata`}
-        </Text>
-      </View>
-
-      {/* List */}
       {activeTab === 'minna' ? (
         minnaLoading ? (
           <View style={styles.centerBox}>
-            <ActivityIndicator size="large" color="#2563eb" />
+            <ActivityIndicator size="large" color={colors.blue} />
           </View>
         ) : (
           <FlatList
             data={filteredMinnaUnits}
             keyExtractor={(item) => String(item.id)}
             renderItem={renderMinnaUnit}
+            ListHeaderComponent={listHeader}
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
           />
@@ -400,6 +420,7 @@ export default function KotobaListScreen({ navigation }) {
           data={filteredWords}
           keyExtractor={(item) => item.id}
           renderItem={renderThematicWord}
+          ListHeaderComponent={listHeader}
           contentContainerStyle={styles.listContent}
           initialNumToRender={20}
           maxToRenderPerBatch={25}
@@ -453,225 +474,153 @@ export default function KotobaListScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#f8fafc' },
+  safe: { flex: 1, backgroundColor: colors.bg },
   header: {
-    backgroundColor: '#fff',
-    paddingVertical: 14,
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
+    paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16,
+    flexDirection: 'row', alignItems: 'center',
   },
-  headerTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a' },
-
-  tabSwitcher: {
-    flexDirection: 'row',
-    backgroundColor: '#f1f5f9',
-    marginHorizontal: 16,
-    marginTop: 14,
-    borderRadius: 14,
-    padding: 4,
-    gap: 4,
+  headerTitle: { fontSize: 30, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink },
+  headerSub: { fontSize: 13, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.muted, marginTop: 2 },
+  bookmarkBtn: {
+    width: 50, height: 50, borderRadius: 25, backgroundColor: colors.white,
+    alignItems: 'center', justifyContent: 'center', ...shadowSmall,
   },
-  tabBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    alignItems: 'center',
-    borderRadius: 11,
-  },
-  tabBtnActive: {
-    backgroundColor: '#fff',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  tabText: { fontSize: 13, fontWeight: '700', color: '#64748b' },
-  tabTextActive: { color: '#2563eb', fontWeight: '800' },
+  segmentedWrap: { marginHorizontal: 20, marginBottom: 12 },
 
   progressCard: {
-    backgroundColor: '#fff',
-    marginHorizontal: 16,
-    marginTop: 12,
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
+    backgroundColor: colors.white, borderRadius: radius.card, padding: 20,
+    marginBottom: 14, ...shadow,
   },
-  progressTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  progressHeading: { fontSize: 13, fontWeight: '700', color: '#334155' },
-  progressPercent: { fontSize: 13, fontWeight: '800', color: '#2563eb' },
-  barBg: { height: 6, backgroundColor: '#f1f5f9', borderRadius: 3, overflow: 'hidden', marginBottom: 6 },
-  barFill: { height: '100%', backgroundColor: '#2563eb', borderRadius: 3 },
-  progressSubtext: { fontSize: 11, color: '#94a3b8' },
+  progressTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 10 },
+  progressHeading: { fontSize: 16, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink, flex: 1 },
+  progressPercent: { fontSize: 14, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue },
+  progressSubtext: { fontSize: 12, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.muted, marginTop: 10 },
 
-  searchContainer: { marginHorizontal: 16, marginTop: 12 },
-  searchInput: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: '#0f172a',
+  wordDayCard: {
+    backgroundColor: colors.cream, borderRadius: radius.card, padding: 20,
+    marginBottom: 14, overflow: 'hidden', borderWidth: 1, borderColor: '#FFE9A8',
+  },
+  wordDayCircle: {
+    position: 'absolute', right: -46, top: -56, width: 160, height: 160,
+    borderRadius: 80, backgroundColor: '#FFE29A', opacity: 0.65,
+  },
+  wordDayKicker: { fontSize: 11, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', letterSpacing: 1.2, color: '#B97A08', marginBottom: 12 },
+  wordDayRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  wordDayKanji: { fontSize: 54, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink, includeFontPadding: false },
+  wordDayReading: { fontSize: 14, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.blue, marginBottom: 2 },
+  wordDayMeaning: { fontSize: 19, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink, marginBottom: 4 },
+  wordDayExample: { fontSize: 12, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.muted, lineHeight: 17 },
+  wordDayActions: { alignItems: 'center', gap: 14 },
+  wordDayAudio: {
+    width: 46, height: 46, borderRadius: 23, backgroundColor: colors.white,
+    alignItems: 'center', justifyContent: 'center', ...shadowSmall,
   },
 
-  filterBar: {
-    flexDirection: 'row',
-    marginHorizontal: 16,
-    marginTop: 10,
-    gap: 8,
+  grandQuizCard: {
+    backgroundColor: colors.blue, borderRadius: 32, padding: 22,
+    marginBottom: 22, overflow: 'hidden', ...shadow,
   },
+  grandQuizCircle: {
+    position: 'absolute', right: -40, top: -50, width: 150, height: 150,
+    borderRadius: 75, backgroundColor: 'rgba(255,255,255,0.16)',
+  },
+  grandQuizKicker: { fontSize: 11, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', letterSpacing: 1.2, color: colors.yellow, marginBottom: 7 },
+  grandQuizTitle: { fontSize: 21, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.white, marginBottom: 5 },
+  grandQuizDesc: { fontSize: 13, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: 'rgba(255,255,255,0.88)', marginBottom: 17 },
+  grandQuizBtnRow: { flexDirection: 'row', gap: 9 },
+  grandQuizBtnSub: {
+    flex: 1, backgroundColor: colors.white, paddingVertical: 13,
+    borderRadius: radius.pill, alignItems: 'center',
+  },
+  grandQuizBtnGhost: { backgroundColor: 'rgba(255,255,255,0.28)' },
+  grandQuizBtnSubText: { color: colors.blue, fontSize: 12, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
+  grandQuizBtnAll: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    backgroundColor: colors.yellow, paddingVertical: 13, borderRadius: radius.pill,
+  },
+  grandQuizBtnAllText: { color: colors.ink, fontSize: 13, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
+
+  searchContainer: {
+    marginHorizontal: 20, flexDirection: 'row', alignItems: 'center', gap: 9,
+    backgroundColor: colors.white, borderRadius: radius.pill,
+    paddingHorizontal: 17, paddingVertical: 4, ...shadowSmall,
+  },
+  searchInput: { flex: 1, paddingVertical: 11, fontSize: 14, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.ink },
+
+  filterBar: { flexDirection: 'row', marginHorizontal: 20, marginTop: 12, marginBottom: 6, gap: 8, flexWrap: 'wrap' },
   filterChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
+    paddingHorizontal: 15, paddingVertical: 9, borderRadius: radius.pill,
+    backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.line,
   },
   filterChipSmall: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
+    paddingHorizontal: 15, paddingVertical: 9, borderRadius: radius.pill,
+    backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.line,
+    alignItems: 'center', justifyContent: 'center',
   },
-  filterChipActive: { backgroundColor: '#eff6ff', borderColor: '#2563eb' },
-  filterChipText: { fontSize: 12, fontWeight: '600', color: '#64748b' },
-  filterChipTextActive: { color: '#2563eb', fontWeight: '700' },
+  filterChipActive: { backgroundColor: colors.lightBlue, borderColor: colors.blue },
+  filterChipText: { fontSize: 12, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted },
+  filterChipTextActive: { color: colors.blue, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
 
-  countRow: { marginHorizontal: 16, marginTop: 10, marginBottom: 6 },
-  countText: { fontSize: 12, color: '#94a3b8', fontWeight: '600' },
+  countRow: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline',
+    marginBottom: 14,
+  },
+  countTitle: { fontSize: 20, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink },
+  countText: { fontSize: 12, color: colors.muted, fontWeight: '700', fontFamily: 'Figtree_700Bold' },
 
-  listContent: { paddingHorizontal: 16, paddingBottom: 30, gap: 10 },
+  listContent: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: TAB_BAR_CLEARANCE, gap: 12 },
 
-  // Minna Chapter Card
   minnaCard: {
-    backgroundColor: '#fff',
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 2,
+    backgroundColor: colors.white, borderRadius: radius.card, padding: 19, ...shadowSmall,
   },
-  minnaCardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  minnaBabBadge: {
-    backgroundColor: '#eff6ff',
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#bfdbfe',
-  },
-  minnaBabText: { fontSize: 11, fontWeight: '800', color: '#1d4ed8' },
-  minnaWordCount: { fontSize: 12, fontWeight: '600', color: '#64748b' },
-  minnaTitle: { fontSize: 16, fontWeight: '800', color: '#0f172a', marginBottom: 14 },
-  minnaBtnRow: { flexDirection: 'row', gap: 8 },
+  minnaCardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
+  minnaBabBadge: { backgroundColor: colors.lightBlue, paddingHorizontal: 13, paddingVertical: 6, borderRadius: radius.pill },
+  minnaBabText: { fontSize: 12, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue },
+  minnaWordCount: { fontSize: 12, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.muted },
+  minnaTitle: { fontSize: 17, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink, marginBottom: 15, lineHeight: 23 },
+  minnaBtnRow: { flexDirection: 'row', gap: 9 },
   minnaDetailBtn: {
-    flex: 1,
-    backgroundColor: '#eff6ff',
-    paddingVertical: 10,
-    borderRadius: 12,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#bfdbfe',
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    backgroundColor: colors.lightBlue, paddingVertical: 12, borderRadius: radius.pill,
   },
-  minnaDetailBtnText: { color: '#2563eb', fontSize: 12, fontWeight: '700' },
+  minnaDetailBtnText: { color: colors.blue, fontSize: 13, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
   minnaFlashcardBtn: {
-    flex: 1,
-    backgroundColor: '#2563eb',
-    paddingVertical: 10,
-    borderRadius: 12,
-    alignItems: 'center',
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    backgroundColor: colors.yellow, paddingVertical: 12, borderRadius: radius.pill,
   },
-  minnaFlashcardBtnText: { color: '#fff', fontSize: 12, fontWeight: '700' },
+  minnaFlashcardBtnText: { color: colors.ink, fontSize: 13, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
   minnaQuizBtn: {
-    flex: 1,
-    backgroundColor: '#fdf4ff',
-    paddingVertical: 10,
-    borderRadius: 12,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#e9d5ff',
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    backgroundColor: colors.pink, paddingVertical: 12, borderRadius: radius.pill,
   },
-  minnaQuizBtnText: { color: '#7c3aed', fontSize: 12, fontWeight: '700' },
+  minnaQuizBtnText: { color: colors.rose, fontSize: 13, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
 
-  // Grand Quiz Card
-  grandQuizCard: {
-    backgroundColor: '#f5f3ff',
-    borderRadius: 18,
-    padding: 14,
-    marginHorizontal: 16,
-    marginTop: 10,
-    marginBottom: 12,
-    borderWidth: 1.5,
-    borderColor: '#ddd6fe',
-  },
-  grandQuizHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
-  grandQuizIcon: { fontSize: 26 },
-  grandQuizTitle: { fontSize: 14, fontWeight: '800', color: '#5b21b6' },
-  grandQuizDesc: { fontSize: 11, color: '#6d28d9', marginTop: 1 },
-  grandQuizBtnRow: { gap: 6 },
-  grandQuizBtnAll: {
-    backgroundColor: '#7c3aed',
-    paddingVertical: 10,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  grandQuizBtnAllText: { color: '#fff', fontSize: 13, fontWeight: '700' },
-  grandQuizSubRow: { flexDirection: 'row', gap: 8 },
-  grandQuizBtnSub: {
-    flex: 1,
-    backgroundColor: '#fff',
-    paddingVertical: 8,
-    borderRadius: 10,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#c4b5fd',
-  },
-  grandQuizBtnSubText: { color: '#6d28d9', fontSize: 12, fontWeight: '700' },
-
-
-  // Thematic Word Card
   wordCard: {
-    backgroundColor: '#fff',
-    borderRadius: 16,
-    padding: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
+    backgroundColor: colors.white, borderRadius: 24, padding: 17,
+    flexDirection: 'row', alignItems: 'center', ...shadowSmall,
   },
   wordMain: { flex: 1 },
   wordTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
-  wordKanji: { fontSize: 18, fontWeight: '800', color: '#0f172a' },
+  wordKanji: { fontSize: 19, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink },
   badgeGroup: { flexDirection: 'row', gap: 6 },
-  levelBadge: { backgroundColor: '#f1f5f9', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
-  levelBadgeText: { fontSize: 10, fontWeight: '700', color: '#475569' },
-  masteryPill: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
-  masteryPillText: { fontSize: 10, fontWeight: '700' },
-  wordReading: { fontSize: 13, color: '#64748b', marginBottom: 2 },
-  wordRomaji: { color: '#2563eb', fontWeight: '600' },
-  wordMeaning: { fontSize: 13, fontWeight: '600', color: '#334155' },
+  levelBadge: { backgroundColor: colors.lightBlue, paddingHorizontal: 9, paddingVertical: 4, borderRadius: radius.pill },
+  levelBadgeText: { fontSize: 10, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue },
+  masteryPill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: radius.pill },
+  masteryPillText: { fontSize: 10, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
+  wordReading: { fontSize: 13, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.muted, marginBottom: 2 },
+  wordRomaji: { color: colors.blue, fontWeight: '700', fontFamily: 'Figtree_700Bold' },
+  wordMeaning: { fontSize: 13, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.ink },
   favBtn: { padding: 6, marginLeft: 8 },
 
   centerBox: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingTop: 60 },
 
-  // Modal
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  modalCard: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20 },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
-  modalTitle: { fontSize: 16, fontWeight: '800', color: '#0f172a' },
-  modalCloseText: { fontSize: 14, color: '#64748b', fontWeight: '600' },
-  catOption: { paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' },
-  catOptionActive: { backgroundColor: '#eff6ff' },
-  catOptionText: { fontSize: 14, color: '#334155', fontWeight: '500' },
-  catOptionTextActive: { color: '#2563eb', fontWeight: '700' },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15,27,61,0.45)', justifyContent: 'flex-end' },
+  modalCard: { backgroundColor: colors.white, borderTopLeftRadius: 32, borderTopRightRadius: 32, padding: 22, paddingBottom: 34 },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
+  modalTitle: { fontSize: 17, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink },
+  modalCloseText: { fontSize: 14, color: colors.blue, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
+  catOption: { paddingVertical: 13, paddingHorizontal: 12, borderRadius: 16 },
+  catOptionActive: { backgroundColor: colors.lightBlue },
+  catOptionText: { fontSize: 14, color: colors.ink, fontWeight: '600', fontFamily: 'Figtree_600SemiBold' },
+  catOptionTextActive: { color: colors.blue, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
 });

@@ -1,15 +1,19 @@
 // screens/Kotoba/MinnaFlashcardScreen.js
 // Latihan Flashcard Kosakata Minna no Nihongo dengan Sinkronisasi SQLite Lokal
-
+// Tampilan mengikuti flashcard Kana (preview 02)
 import React, { useState, useRef, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet,
   Animated, Pressable, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Speech from 'expo-speech';
+import { speakJapanese, stopSpeaking } from '../../utils/speech';
+import { Feather } from '@expo/vector-icons';
 import { getVocabItems, getProgressMap, updateBatchProgress, recordStudySession } from '../../db';
 import { MASTERY_CONFIG } from '../../utils/mastery';
+import { colors, radius, shadow, shadowSmall } from '../../components/theme';
+import { ProgressBar, PillButton } from '../../components/ui';
+import Mascot from '../../components/Mascot';
 
 export default function MinnaFlashcardScreen({ route, navigation }) {
   const unitId = route?.params?.unitId;
@@ -26,10 +30,7 @@ export default function MinnaFlashcardScreen({ route, navigation }) {
   const [loading, setLoading] = useState(true);
 
   const sessionStartTime = useRef(new Date().toISOString());
-
-  // Animation crossfade
-  const frontOpacity = useRef(new Animated.Value(1)).current;
-  const backOpacity = useRef(new Animated.Value(0)).current;
+  const cardOpacity = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     let active = true;
@@ -53,22 +54,15 @@ export default function MinnaFlashcardScreen({ route, navigation }) {
   }, [unitId, mode]);
 
   const flip = () => {
-    if (flipped) {
-      Animated.parallel([
-        Animated.timing(frontOpacity, { toValue: 1, duration: 180, useNativeDriver: true }),
-        Animated.timing(backOpacity, { toValue: 0, duration: 180, useNativeDriver: true }),
-      ]).start(() => setFlipped(false));
-    } else {
-      Animated.parallel([
-        Animated.timing(frontOpacity, { toValue: 0, duration: 180, useNativeDriver: true }),
-        Animated.timing(backOpacity, { toValue: 1, duration: 180, useNativeDriver: true }),
-      ]).start(() => setFlipped(true));
-    }
+    Animated.timing(cardOpacity, { toValue: 0, duration: 130, useNativeDriver: true }).start(() => {
+      setFlipped((f) => !f);
+      Animated.timing(cardOpacity, { toValue: 1, duration: 180, useNativeDriver: true }).start();
+    });
   };
 
   const playAudio = (text) => {
-    Speech.stop();
-    Speech.speak(text, { language: 'ja-JP', pitch: 1.0, rate: 0.85 });
+    stopSpeaking();
+    speakJapanese(text);
   };
 
   const handleVote = async (isCorrect) => {
@@ -80,7 +74,6 @@ export default function MinnaFlashcardScreen({ route, navigation }) {
     setSessionResults(newResults);
 
     if (currentIndex >= cards.length - 1) {
-      // Selesaikan sesi
       await updateBatchProgress('vocab', newResults);
       await recordStudySession({
         mode: `flashcard_${mode}`,
@@ -92,8 +85,7 @@ export default function MinnaFlashcardScreen({ route, navigation }) {
       });
       setIsFinished(true);
     } else {
-      frontOpacity.setValue(1);
-      backOpacity.setValue(0);
+      cardOpacity.setValue(1);
       setFlipped(false);
       setCurrentIndex((i) => i + 1);
     }
@@ -101,55 +93,64 @@ export default function MinnaFlashcardScreen({ route, navigation }) {
 
   if (loading || !cards || cards.length === 0) {
     return (
-      <SafeAreaView style={styles.safe}>
+      <SafeAreaView style={styles.safe} edges={['top']}>
         <View style={styles.centerBox}>
-          <ActivityIndicator size="large" color="#2563eb" />
-          <Text style={{ marginTop: 12, color: '#64748b' }}>Memuat kartu belajar...</Text>
+          <ActivityIndicator size="large" color={colors.blue} />
+          <Text style={styles.loadingText}>Memuat kartu belajar…</Text>
         </View>
       </SafeAreaView>
     );
   }
 
-  // Selesai Sesi
   if (isFinished) {
     const correctCount = sessionResults.filter((r) => r.isCorrect).length;
     const totalCount = cards.length;
     const accuracy = totalCount > 0 ? Math.round((correctCount / totalCount) * 100) : 0;
+    const wrongCount = totalCount - correctCount;
 
     return (
-      <SafeAreaView style={styles.safe}>
+      <SafeAreaView style={styles.safe} edges={['top']}>
         <View style={styles.resultContainer}>
-          <Text style={styles.resultEmoji}>{accuracy >= 80 ? '🎉' : '👍'}</Text>
+          <Mascot size={140} />
           <Text style={styles.resultTitle}>Sesi {bab} Selesai!</Text>
-          <Text style={styles.resultSubtitle}>{title}</Text>
+          <Text style={styles.resultSubtitle} numberOfLines={2}>{title}</Text>
 
-          <View style={styles.scoreBox}>
+          <View style={styles.scoreCard}>
             <Text style={styles.scoreNumber}>{correctCount} / {totalCount}</Text>
             <Text style={styles.scoreAccuracy}>Tingkat Penguasaan: {accuracy}%</Text>
+            <View style={styles.doneStatsRow}>
+              <View style={[styles.doneStatBox, { backgroundColor: colors.mint }]}>
+                <Feather name="check-circle" size={20} color={colors.greenDark} />
+                <Text style={[styles.doneStatNum, { color: colors.greenDark }]}>{correctCount}</Text>
+                <Text style={styles.doneStatLabel}>Paham</Text>
+              </View>
+              <View style={[styles.doneStatBox, { backgroundColor: colors.pink }]}>
+                <Feather name="rotate-ccw" size={20} color={colors.rose} />
+                <Text style={[styles.doneStatNum, { color: colors.rose }]}>{wrongCount}</Text>
+                <Text style={styles.doneStatLabel}>Belum Ingat</Text>
+              </View>
+            </View>
           </View>
 
-          <TouchableOpacity
-            style={styles.primaryBtn}
+          <PillButton
+            label="Pelajari Lagi"
+            icon="rotate-ccw"
             onPress={() => {
               setCurrentIndex(0);
               setFlipped(false);
               setSessionResults([]);
               setIsFinished(false);
-              frontOpacity.setValue(1);
-              backOpacity.setValue(0);
+              cardOpacity.setValue(1);
             }}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.primaryBtnText}>Pelajari Lagi 🔄</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.secondaryBtn}
+            style={styles.doneBtn}
+          />
+          <PillButton
+            label="Kembali ke Bab"
+            icon="arrow-left"
+            variant="white"
             onPress={() => navigation.goBack()}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.secondaryBtnText}>Kembali ke Bab</Text>
-          </TouchableOpacity>
+            style={styles.doneBtn}
+          />
         </View>
       </SafeAreaView>
     );
@@ -159,299 +160,177 @@ export default function MinnaFlashcardScreen({ route, navigation }) {
   const progressPercent = ((currentIndex + 1) / cards.length) * 100;
   const p = progressMap[current.key];
   const status = p?.status || 'new';
-  const mConfig = MASTERY_CONFIG[status === 'new' ? 'unlearned' : status];
+  const mConfig = MASTERY_CONFIG[status === 'new' ? 'unlearned' : status] || MASTERY_CONFIG.unlearned;
 
-  return (
-    <SafeAreaView style={styles.safe}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={12}>
-          <Text style={styles.backBtn}>✕ Keluar</Text>
+  const cardFace = (isBack) => (
+    <>
+      <View style={styles.decorCircleTop} />
+      <View style={styles.decorCircleBottom} />
+      <View style={styles.cardTopRow}>
+        <View style={styles.chip}>
+          <Text style={styles.chipText} numberOfLines={1}>{bab}</Text>
+        </View>
+        <TouchableOpacity
+          style={styles.audioBtn}
+          activeOpacity={0.85}
+          onPress={(e) => {
+            e.stopPropagation();
+            playAudio(isBack ? (current.example_sentence || current.word) : current.word);
+          }}
+          accessibilityLabel="Putar audio"
+        >
+          <Feather name="volume-2" size={21} color={colors.blue} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>{bab}: {title}</Text>
-        <Text style={styles.counterText}>{currentIndex + 1} / {cards.length}</Text>
       </View>
 
-      {/* Progress Bar */}
-      <View style={styles.progressBarBg}>
-        <View style={[styles.progressBarFill, { width: `${progressPercent}%` }]} />
-      </View>
-
-      {/* Flashcard Body */}
-      <Pressable style={styles.cardContainer} onPress={flip}>
-        {/* Front of Card */}
-        <Animated.View style={[styles.card, { opacity: frontOpacity }]}>
-          <View style={[styles.masteryBadge, { backgroundColor: mConfig.bg }]}>
-            <Text style={[styles.masteryBadgeText, { color: mConfig.color }]}>
-              {mConfig.badge} {mConfig.label}
-            </Text>
-          </View>
-
-          <Text style={styles.frontWord}>{current.word}</Text>
-          <Text style={styles.frontReading}>[{current.reading}]</Text>
-
-          <TouchableOpacity
-            style={styles.audioBtn}
-            onPress={(e) => {
-              e.stopPropagation();
-              playAudio(current.word);
-            }}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.audioBtnIcon}>🔊</Text>
-            <Text style={styles.audioBtnLabel}>Dengarkan Audio</Text>
-          </TouchableOpacity>
-
-          <Text style={styles.flipHint}>Ketuk kartu untuk melihat arti & contoh kalimat</Text>
-        </Animated.View>
-
-        {/* Back of Card */}
-        <Animated.View style={[styles.card, styles.cardBack, { opacity: backOpacity }]}>
-          <View style={[styles.masteryBadge, { backgroundColor: mConfig.bg }]}>
-            <Text style={[styles.masteryBadgeText, { color: mConfig.color }]}>
-              {mConfig.badge} {mConfig.label}
-            </Text>
-          </View>
-
-          <Text style={styles.backMeaning}>{current.meaning_id}</Text>
-          <Text style={styles.backSubWord}>{current.word} ({current.reading})</Text>
-
-          {current.example_sentence ? (
+      {isBack ? (
+        <View style={styles.centerContent}>
+          <Text style={styles.backMeaning} numberOfLines={3} adjustsFontSizeToFit>{current.meaning_id}</Text>
+          <Text style={styles.backSubWord} numberOfLines={2} adjustsFontSizeToFit>
+            {current.word} ({current.reading})
+          </Text>
+          {!!current.example_sentence && (
             <View style={styles.exampleBox}>
               <Text style={styles.exampleJapanese}>{current.example_sentence}</Text>
-              <Text style={styles.exampleIndonesian}>{current.example_translation}</Text>
+              {!!current.example_translation && (
+                <Text style={styles.exampleIndonesian}>{current.example_translation}</Text>
+              )}
             </View>
-          ) : null}
-
+          )}
           <TouchableOpacity
-            style={styles.audioBtnMini}
+            style={styles.audioPill}
+            activeOpacity={0.85}
             onPress={(e) => {
               e.stopPropagation();
               playAudio(current.example_sentence || current.word);
             }}
-            activeOpacity={0.8}
           >
-            <Text style={styles.audioBtnLabel}>🔊 Putar Contoh</Text>
+            <Feather name="volume-2" size={17} color={colors.blue} />
+            <Text style={styles.audioPillText}>Putar Contoh</Text>
           </TouchableOpacity>
+        </View>
+      ) : (
+        <View style={styles.centerContent}>
+          <Text style={styles.frontWord} numberOfLines={2} adjustsFontSizeToFit>{current.word}</Text>
+          {!!current.reading && (
+            <Text style={styles.frontReading} numberOfLines={2} adjustsFontSizeToFit>[{current.reading}]</Text>
+          )}
+          <TouchableOpacity
+            style={styles.audioPill}
+            activeOpacity={0.85}
+            onPress={(e) => { e.stopPropagation(); playAudio(current.word); }}
+          >
+            <Feather name="volume-2" size={17} color={colors.blue} />
+            <Text style={styles.audioPillText}>Dengarkan Audio</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
-          <Text style={styles.flipHint}>Ketuk kartu untuk kembali</Text>
-        </Animated.View>
-      </Pressable>
+      <View style={styles.cardBottomRow}>
+        <View style={[styles.masteryBadge, { backgroundColor: mConfig.bg }]}>
+          <View style={[styles.masteryDot, { backgroundColor: mConfig.color }]} />
+          <Text style={[styles.masteryBadgeText, { color: mConfig.color }]} numberOfLines={1}>{mConfig.label}</Text>
+        </View>
+        <View style={styles.flipHintPill}>
+          <Feather name="refresh-ccw" size={13} color={colors.muted} />
+          <Text style={styles.flipHint} numberOfLines={1}>
+            {isBack ? 'Ketuk untuk kembali' : 'Ketuk untuk arti & contoh'}
+          </Text>
+        </View>
+      </View>
+    </>
+  );
 
-      {/* Action Buttons: Belum Ingat vs Sudah Ingat */}
-      <View style={styles.actionRow}>
-        <TouchableOpacity
-          style={styles.wrongBtn}
-          onPress={() => handleVote(false)}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.btnIcon}>❌</Text>
-          <Text style={styles.wrongBtnText}>Belum Ingat</Text>
-        </TouchableOpacity>
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={styles.body}>
+        <View style={styles.header}>
+          <TouchableOpacity style={styles.backBtn} activeOpacity={0.85} onPress={() => navigation.goBack()} accessibilityLabel="Keluar sesi">
+            <Feather name="x" size={22} color={colors.ink} />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle} numberOfLines={1}>{bab} · {title}</Text>
+          <Text style={styles.counterText}>{currentIndex + 1} / {cards.length}</Text>
+        </View>
 
-        <TouchableOpacity
-          style={styles.correctBtn}
-          onPress={() => handleVote(true)}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.btnIcon}>✅</Text>
-          <Text style={styles.correctBtnText}>Sudah Paham</Text>
-        </TouchableOpacity>
+        <ProgressBar percent={progressPercent} color={colors.blue} height={8} />
+
+        <Pressable style={styles.cardContainer} onPress={flip} accessibilityLabel="Balik kartu">
+          <Animated.View style={[styles.card, { opacity: cardOpacity, display: flipped ? 'none' : 'flex' }]}>
+            {cardFace(false)}
+          </Animated.View>
+          <Animated.View style={[styles.card, { opacity: cardOpacity, display: flipped ? 'flex' : 'none' }]}>
+            {cardFace(true)}
+          </Animated.View>
+        </Pressable>
+
+        <View style={styles.actionRow}>
+          <TouchableOpacity style={styles.wrongBtn} onPress={() => handleVote(false)} activeOpacity={0.85}>
+            <Feather name="x" size={19} color={colors.rose} />
+            <Text style={styles.wrongBtnText} numberOfLines={1} adjustsFontSizeToFit>Belum Ingat</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.correctBtn} onPress={() => handleVote(true)} activeOpacity={0.85}>
+            <Feather name="check" size={19} color={colors.greenDark} />
+            <Text style={styles.correctBtnText} numberOfLines={1} adjustsFontSizeToFit>Sudah Paham</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#f8fafc' },
-  header: {
-    backgroundColor: '#fff',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
-  },
-  backBtn: { fontSize: 14, color: '#64748b', fontWeight: '600' },
-  headerTitle: { fontSize: 15, fontWeight: '800', color: '#0f172a', maxWidth: 200 },
-  counterText: { fontSize: 14, color: '#64748b', fontWeight: '700' },
+  safe: { flex: 1, backgroundColor: colors.bg },
+  body: { flex: 1, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 24 },
+  centerBox: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32 },
+  loadingText: { marginTop: 14, fontSize: 14, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted },
+  header: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
+  backBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', ...shadowSmall },
+  headerTitle: { flex: 1, minWidth: 0, textAlign: 'center', fontSize: 16, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink },
+  counterText: { minWidth: 48, textAlign: 'right', fontSize: 14, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted },
 
-  progressBarBg: { height: 5, backgroundColor: '#e2e8f0' },
-  progressBarFill: { height: 5, backgroundColor: '#2563eb', borderRadius: 3 },
+  cardContainer: { flex: 1, marginVertical: 18 },
+  card: { flex: 1, backgroundColor: colors.white, borderRadius: 32, padding: 22, overflow: 'hidden', ...shadow },
+  decorCircleTop: { position: 'absolute', top: -70, right: -60, width: 190, height: 190, borderRadius: 95, backgroundColor: colors.lightBlue, opacity: 0.65 },
+  decorCircleBottom: { position: 'absolute', bottom: -80, left: -70, width: 180, height: 180, borderRadius: 90, backgroundColor: colors.lightBlue, opacity: 0.5 },
+  cardTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, zIndex: 1 },
+  chip: { backgroundColor: colors.lightBlue, paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, maxWidth: '70%' },
+  chipText: { fontSize: 13, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue },
+  audioBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.lightBlue, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
 
-  cardContainer: {
-    flex: 1,
-    margin: 20,
-    marginTop: 16,
-    position: 'relative',
-  },
-  card: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#fff',
-    borderRadius: 24,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.08,
-    shadowRadius: 16,
-    elevation: 5,
-  },
-  cardBack: { backgroundColor: '#fff' },
+  centerContent: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', zIndex: 1, paddingVertical: 12 },
+  frontWord: { fontSize: 48, lineHeight: 60, fontWeight: '700', color: colors.ink, textAlign: 'center', includeFontPadding: false, maxWidth: '100%' },
+  frontReading: { fontSize: 20, fontWeight: '700', color: colors.blue, textAlign: 'center', marginTop: 10, maxWidth: '100%' },
+  audioPill: { flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: colors.lightBlue, paddingVertical: 11, paddingHorizontal: 18, borderRadius: radius.pill, marginTop: 24 },
+  audioPillText: { color: colors.blue, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', fontSize: 14 },
 
-  masteryBadge: {
-    position: 'absolute',
-    top: 20,
-    right: 20,
-    paddingVertical: 5,
-    paddingHorizontal: 12,
-    borderRadius: 16,
-  },
-  masteryBadgeText: { fontSize: 11, fontWeight: '700' },
+  backMeaning: { fontSize: 28, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink, textAlign: 'center', maxWidth: '100%' },
+  backSubWord: { fontSize: 16, fontWeight: '700', color: colors.blue, textAlign: 'center', marginTop: 8, maxWidth: '100%' },
+  exampleBox: { backgroundColor: colors.lightBlue, borderRadius: 22, padding: 16, width: '100%', marginTop: 22 },
+  exampleJapanese: { fontSize: 16, lineHeight: 24, fontWeight: '700', color: colors.ink },
+  exampleIndonesian: { fontSize: 13, lineHeight: 19, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.muted, marginTop: 6 },
 
-  frontWord: {
-    fontSize: 44,
-    fontWeight: '800',
-    color: '#0f172a',
-    textAlign: 'center',
-    marginBottom: 6,
-    includeFontPadding: false,
-  },
-  frontReading: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#2563eb',
-    marginBottom: 24,
-  },
-  audioBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#eff6ff',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 14,
-    gap: 8,
-    borderWidth: 1.5,
-    borderColor: '#bfdbfe',
-  },
-  audioBtnIcon: { fontSize: 18 },
-  audioBtnLabel: { fontSize: 14, fontWeight: '700', color: '#2563eb' },
+  cardBottomRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, zIndex: 1 },
+  masteryBadge: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 8, paddingHorizontal: 13, borderRadius: radius.pill, flexShrink: 1, minWidth: 0 },
+  masteryDot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
+  masteryBadgeText: { fontSize: 12, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
+  flipHintPill: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.bg, paddingVertical: 8, paddingHorizontal: 12, borderRadius: radius.pill, flexShrink: 1, minWidth: 0 },
+  flipHint: { fontSize: 12, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted },
 
-  backMeaning: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: '#0f172a',
-    textAlign: 'center',
-    marginBottom: 4,
-  },
-  backSubWord: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#2563eb',
-    marginBottom: 20,
-  },
-  exampleBox: {
-    backgroundColor: '#f8fafc',
-    borderRadius: 16,
-    padding: 16,
-    width: '100%',
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    marginBottom: 16,
-  },
-  exampleJapanese: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#1e293b',
-    marginBottom: 4,
-    lineHeight: 22,
-  },
-  exampleIndonesian: {
-    fontSize: 13,
-    color: '#64748b',
-    lineHeight: 18,
-  },
-  audioBtnMini: {
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    backgroundColor: '#eff6ff',
-    borderRadius: 10,
-  },
+  actionRow: { flexDirection: 'row', gap: 11 },
+  wrongBtn: { flex: 1, minWidth: 0, height: 56, backgroundColor: colors.pink, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingHorizontal: 10 },
+  wrongBtnText: { color: colors.rose, fontSize: 15, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
+  correctBtn: { flex: 1, minWidth: 0, height: 56, backgroundColor: colors.mint, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingHorizontal: 10 },
+  correctBtnText: { color: colors.greenDark, fontSize: 15, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
 
-  flipHint: {
-    position: 'absolute',
-    bottom: 20,
-    fontSize: 12,
-    color: '#94a3b8',
-    fontWeight: '500',
-  },
-
-  actionRow: {
-    flexDirection: 'row',
-    paddingHorizontal: 20,
-    paddingBottom: 24,
-    gap: 14,
-  },
-  wrongBtn: {
-    flex: 1,
-    backgroundColor: '#fee2e2',
-    paddingVertical: 16,
-    borderRadius: 16,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 8,
-    borderWidth: 1.5,
-    borderColor: '#fca5a5',
-  },
-  wrongBtnText: { color: '#dc2626', fontSize: 15, fontWeight: '800' },
-  correctBtn: {
-    flex: 1,
-    backgroundColor: '#dcfce7',
-    paddingVertical: 16,
-    borderRadius: 16,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 8,
-    borderWidth: 1.5,
-    borderColor: '#86efac',
-  },
-  correctBtnText: { color: '#16a34a', fontSize: 15, fontWeight: '800' },
-  btnIcon: { fontSize: 16 },
-
-  centerBox: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  resultContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
-  resultEmoji: { fontSize: 72, marginBottom: 12 },
-  resultTitle: { fontSize: 26, fontWeight: '800', color: '#0f172a', marginBottom: 4 },
-  resultSubtitle: { fontSize: 14, color: '#64748b', marginBottom: 24 },
-  scoreBox: {
-    backgroundColor: '#fff',
-    borderRadius: 20,
-    padding: 20,
-    alignItems: 'center',
-    width: '100%',
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    marginBottom: 28,
-  },
-  scoreNumber: { fontSize: 40, fontWeight: '900', color: '#2563eb', marginBottom: 4 },
-  scoreAccuracy: { fontSize: 14, color: '#64748b', fontWeight: '600' },
-
-  primaryBtn: {
-    backgroundColor: '#2563eb',
-    width: '100%',
-    paddingVertical: 16,
-    borderRadius: 16,
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  primaryBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  secondaryBtn: { width: '100%', paddingVertical: 14, alignItems: 'center' },
-  secondaryBtnText: { color: '#64748b', fontSize: 15, fontWeight: '600' },
+  resultContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 28, paddingBottom: 40 },
+  resultTitle: { fontSize: 26, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink, marginTop: 16, marginBottom: 6, textAlign: 'center' },
+  resultSubtitle: { fontSize: 14, lineHeight: 20, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.muted, textAlign: 'center', marginBottom: 24 },
+  scoreCard: { backgroundColor: colors.white, borderRadius: 30, padding: 22, alignItems: 'center', alignSelf: 'stretch', marginBottom: 26, ...shadow },
+  scoreNumber: { fontSize: 40, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue, includeFontPadding: false },
+  scoreAccuracy: { fontSize: 14, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted, marginTop: 6, marginBottom: 18 },
+  doneStatsRow: { flexDirection: 'row', gap: 13, alignSelf: 'stretch' },
+  doneStatBox: { flex: 1, minWidth: 0, borderRadius: 24, paddingVertical: 15, paddingHorizontal: 10, alignItems: 'center', gap: 3 },
+  doneStatNum: { fontSize: 26, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', includeFontPadding: false },
+  doneStatLabel: { fontSize: 12, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted, textAlign: 'center' },
+  doneBtn: { alignSelf: 'stretch', marginBottom: 12 },
 });

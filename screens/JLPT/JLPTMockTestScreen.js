@@ -1,8 +1,14 @@
+// screens/JLPT/JLPTMockTestScreen.js
+// Simulasi ujian JLPT dengan timer — tampilan mengikuti flashcard Kana (preview 02)
+
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Speech from 'expo-speech';
+import { speakJapanese, stopSpeaking } from '../../utils/speech';
+import { Feather } from '@expo/vector-icons';
 import { getJLPTMockExam, updateBatchProgress, recordStudySession } from '../../db';
+import { colors, radius, shadow, shadowSmall } from '../../components/theme';
+import { ProgressBar } from '../../components/ui';
 
 export default function JLPTMockTestScreen({ route, navigation }) {
   const level = route?.params?.level || 'N5';
@@ -12,6 +18,8 @@ export default function JLPTMockTestScreen({ route, navigation }) {
   const [secondsRemaining, setSecondsRemaining] = useState(1200); // 20 menit simulasi
   const [loading, setLoading] = useState(true);
   const timerRef = useRef(null);
+  const userAnswersRef = useRef({});
+  const secondsRef = useRef(1200);
   const sessionStartTime = useRef(new Date().toISOString());
 
   useEffect(() => {
@@ -27,9 +35,10 @@ export default function JLPTMockTestScreen({ route, navigation }) {
             setSecondsRemaining((prev) => {
               if (prev <= 1) {
                 clearInterval(timerRef.current);
-                handleSubmit(mockList, userAnswers);
+                handleSubmit(mockList, userAnswersRef.current);
                 return 0;
               }
+              secondsRef.current = prev - 1;
               return prev - 1;
             });
           }, 1000);
@@ -47,10 +56,11 @@ export default function JLPTMockTestScreen({ route, navigation }) {
   }, [level]);
 
   const handleSelect = (optionIndex) => {
-    setUserAnswers((prev) => ({
-      ...prev,
-      [currentIndex]: optionIndex,
-    }));
+    setUserAnswers((prev) => {
+      const next = { ...prev, [currentIndex]: optionIndex };
+      userAnswersRef.current = next;
+      return next;
+    });
   };
 
   const handleSubmit = async (testQuestions = questions, answers = userAnswers) => {
@@ -81,7 +91,7 @@ export default function JLPTMockTestScreen({ route, navigation }) {
       userAnswers: answers,
       correctCount,
       totalCount: testQuestions.length,
-      timeSpent: 1200 - secondsRemaining,
+      timeSpent: 1200 - secondsRef.current,
     });
   };
 
@@ -105,10 +115,10 @@ export default function JLPTMockTestScreen({ route, navigation }) {
 
   if (loading || questions.length === 0) {
     return (
-      <SafeAreaView style={styles.safe}>
-        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-          <ActivityIndicator size="large" color="#2563eb" />
-          <Text style={{ marginTop: 12, color: '#64748b' }}>Menyiapkan simulasi ujian {level}...</Text>
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <View style={styles.centerBox}>
+          <ActivityIndicator size="large" color={colors.blue} />
+          <Text style={styles.loadingText}>Menyiapkan simulasi ujian {level}…</Text>
         </View>
       </SafeAreaView>
     );
@@ -116,29 +126,48 @@ export default function JLPTMockTestScreen({ route, navigation }) {
 
   const currentQ = questions[currentIndex];
   const selectedOpt = userAnswers[currentIndex];
+  const answeredCount = Object.keys(userAnswers).length;
+  const timeAlmostUp = secondsRemaining <= 60;
 
   const playAudio = (text) => {
-    Speech.stop();
-    Speech.speak(text, { language: 'ja-JP', pitch: 1.0, rate: 0.85 });
+    stopSpeaking();
+    speakJapanese(text);
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={12}>
-          <Text style={styles.backText}>✕ Keluar</Text>
-        </TouchableOpacity>
-        <View style={styles.timerBadge}>
-          <Text style={styles.timerText}>⏳ {formatTimer(secondsRemaining)}</Text>
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={styles.headerWrap}>
+        <View style={styles.header}>
+          <TouchableOpacity style={styles.backBtn} activeOpacity={0.85} onPress={() => navigation.goBack()} accessibilityLabel="Keluar simulasi">
+            <Feather name="x" size={22} color={colors.ink} />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle} numberOfLines={1}>Simulasi JLPT {level}</Text>
+          <View style={[styles.timerPill, timeAlmostUp && styles.timerPillDanger]}>
+            <Feather name="clock" size={15} color={timeAlmostUp ? colors.rose : '#B7791F'} />
+            <Text style={[styles.timerText, timeAlmostUp && styles.timerTextDanger]}>
+              {formatTimer(secondsRemaining)}
+            </Text>
+          </View>
         </View>
-        <TouchableOpacity style={styles.submitBtn} onPress={confirmSubmit}>
-          <Text style={styles.submitBtnText}>Selesai</Text>
-        </TouchableOpacity>
+        <ProgressBar percent={questions.length ? (answeredCount / questions.length) * 100 : 0} />
+        <View style={styles.subHeaderRow}>
+          <Text style={styles.countText}>
+            Soal {currentIndex + 1} / {questions.length} · {answeredCount} terjawab
+          </Text>
+          <TouchableOpacity style={styles.submitPill} activeOpacity={0.85} onPress={confirmSubmit}>
+            <Feather name="check" size={15} color={colors.white} />
+            <Text style={styles.submitPillText}>Selesai</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
-      {/* Progress Dots */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.dotsBar}>
+      {/* Nomor soal */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.dotsBar}
+        contentContainerStyle={styles.dotsContent}
+      >
         {questions.map((_, idx) => {
           const isAnswered = userAnswers[idx] !== undefined;
           const isCurrent = idx === currentIndex;
@@ -151,14 +180,13 @@ export default function JLPTMockTestScreen({ route, navigation }) {
                 isCurrent && styles.dotCurrent,
               ]}
               onPress={() => setCurrentIndex(idx)}
+              activeOpacity={0.85}
             >
-              <Text
-                style={[
-                  styles.dotText,
-                  isAnswered && styles.dotTextAnswered,
-                  isCurrent && styles.dotTextCurrent,
-                ]}
-              >
+              <Text style={[
+                styles.dotText,
+                isAnswered && styles.dotTextAnswered,
+                isCurrent && !isAnswered && styles.dotTextCurrent,
+              ]}>
                 {idx + 1}
               </Text>
             </TouchableOpacity>
@@ -166,26 +194,41 @@ export default function JLPTMockTestScreen({ route, navigation }) {
         })}
       </ScrollView>
 
-      {/* Question Body */}
+      {/* Soal + pilihan */}
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        <View style={styles.secTypeBadge}>
-          <Text style={styles.secTypeText}>{currentQ.section.toUpperCase()}</Text>
-        </View>
-
-        {currentQ.section === 'choukai' && (
-          <View style={styles.audioCard}>
-            <Text style={styles.audioPrompt}>Dengarkan percakapan berikut:</Text>
-            <TouchableOpacity
-              style={styles.audioPlayBtn}
-              onPress={() => playAudio(currentQ.audioScript || currentQ.questionText || currentQ.question)}
-            >
-              <Text style={styles.audioIcon}>🎧</Text>
-              <Text style={styles.audioPlayText}>Putar Audio Percakapan</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
         <View style={styles.questionCard}>
+          <View style={styles.decorCircleTop} />
+          <View style={styles.decorCircleBottom} />
+          <View style={styles.cardTopRow}>
+            <View style={styles.chip}>
+              <Text style={styles.chipText}>{level} · {(currentQ.section || '').replace('_', ' ').toUpperCase()}</Text>
+            </View>
+            {currentQ.section === 'choukai' && (
+              <TouchableOpacity
+                style={styles.audioBtn}
+                activeOpacity={0.85}
+                onPress={() => playAudio(currentQ.audioScript || currentQ.questionText || currentQ.question)}
+                accessibilityLabel="Putar audio percakapan"
+              >
+                <Feather name="volume-2" size={21} color={colors.blue} />
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {currentQ.section === 'choukai' && (
+            <View style={styles.audioBox}>
+              <Text style={styles.audioPrompt}>Dengarkan percakapan berikut:</Text>
+              <TouchableOpacity
+                style={styles.audioPill}
+                activeOpacity={0.85}
+                onPress={() => playAudio(currentQ.audioScript || currentQ.questionText || currentQ.question)}
+              >
+                <Feather name="play" size={16} color={colors.white} />
+                <Text style={styles.audioPillText}>Putar Audio Percakapan</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
           <Text style={styles.questionText}>
             {currentIndex + 1}. {currentQ.questionText || currentQ.question}
           </Text>
@@ -197,42 +240,48 @@ export default function JLPTMockTestScreen({ route, navigation }) {
             return (
               <TouchableOpacity
                 key={idx}
-                style={[styles.optionItem, isSelected && styles.optionSelected]}
+                style={[styles.optionCard, isSelected && styles.optionSelected]}
                 onPress={() => handleSelect(idx)}
-                activeOpacity={0.7}
+                activeOpacity={0.85}
               >
-                <View style={[styles.optIndexBadge, isSelected && styles.optIndexBadgeSelected]}>
-                  <Text style={[styles.optIndexText, isSelected && styles.optIndexTextSelected]}>
+                <View style={[styles.optionLetter, isSelected && styles.optionLetterSelected]}>
+                  <Text style={[styles.optionLetterText, isSelected && styles.optionLetterTextSelected]}>
                     {String.fromCharCode(65 + idx)}
                   </Text>
                 </View>
                 <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>{opt}</Text>
+                {isSelected && <Feather name="check-circle" size={22} color={colors.blue} />}
               </TouchableOpacity>
             );
           })}
         </View>
       </ScrollView>
 
-      {/* Footer Navigation */}
+      {/* Navigasi bawah */}
       <View style={styles.footer}>
         <TouchableOpacity
-          style={[styles.navBtn, currentIndex === 0 && styles.navBtnDisabled]}
+          style={[styles.navBtnPrev, currentIndex === 0 && styles.navBtnDisabled]}
           onPress={() => setCurrentIndex((i) => Math.max(0, i - 1))}
           disabled={currentIndex === 0}
+          activeOpacity={0.85}
         >
-          <Text style={styles.navBtnText}>← Sebelumnya</Text>
+          <Feather name="arrow-left" size={19} color={currentIndex === 0 ? colors.faint : colors.blue} />
+          <Text style={[styles.navBtnPrevText, currentIndex === 0 && styles.navBtnPrevTextDisabled]}>Sebelumnya</Text>
         </TouchableOpacity>
 
         {currentIndex < questions.length - 1 ? (
           <TouchableOpacity
-            style={styles.navBtnPrimary}
+            style={styles.navBtnNext}
             onPress={() => setCurrentIndex((i) => i + 1)}
+            activeOpacity={0.85}
           >
-            <Text style={styles.navBtnPrimaryText}>Berikutnya →</Text>
+            <Text style={styles.navBtnNextText}>Berikutnya</Text>
+            <Feather name="arrow-right" size={19} color={colors.ink} />
           </TouchableOpacity>
         ) : (
-          <TouchableOpacity style={styles.navBtnSubmit} onPress={confirmSubmit}>
-            <Text style={styles.navBtnPrimaryText}>Kumpulkan Jawaban ✓</Text>
+          <TouchableOpacity style={styles.navBtnNext} onPress={confirmSubmit} activeOpacity={0.85}>
+            <Feather name="check" size={19} color={colors.ink} />
+            <Text style={styles.navBtnNextText}>Kumpulkan</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -241,173 +290,88 @@ export default function JLPTMockTestScreen({ route, navigation }) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#f8fafc' },
-  header: {
-    backgroundColor: '#fff',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e2e8f0',
-  },
-  backText: { fontSize: 14, color: '#ef4444', fontWeight: '700' },
-  timerBadge: {
-    backgroundColor: '#fef3c7',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#fde68a',
-  },
-  timerText: { fontSize: 14, fontWeight: '800', color: '#b45309' },
-  submitBtn: {
-    backgroundColor: '#2563eb',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-  },
-  submitBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  safe: { flex: 1, backgroundColor: colors.bg },
+  centerBox: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32 },
+  loadingText: { marginTop: 14, fontSize: 14, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted, textAlign: 'center' },
 
-  dotsBar: {
-    backgroundColor: '#fff',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
-    maxHeight: 50,
+  headerWrap: { paddingHorizontal: 20, paddingTop: 14 },
+  header: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
+  backBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', ...shadowSmall },
+  headerTitle: { flex: 1, minWidth: 0, textAlign: 'center', fontSize: 17, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink, paddingHorizontal: 8 },
+  timerPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.cream,
+    paddingHorizontal: 14, paddingVertical: 11, borderRadius: radius.pill, flexShrink: 0,
   },
+  timerPillDanger: { backgroundColor: colors.pink },
+  timerText: { fontSize: 14, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: '#B7791F' },
+  timerTextDanger: { color: colors.rose },
+  subHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 12 },
+  countText: { flex: 1, minWidth: 0, fontSize: 13, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted },
+  submitPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.blue,
+    paddingHorizontal: 16, paddingVertical: 10, borderRadius: radius.pill, flexShrink: 0, ...shadowSmall,
+  },
+  submitPillText: { fontSize: 13, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.white },
+
+  dotsBar: { flexGrow: 0, marginTop: 14 },
+  dotsContent: { paddingHorizontal: 20, paddingVertical: 2, gap: 8 },
   dot: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    backgroundColor: '#f1f5f9',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 8,
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
+    width: 36, height: 36, borderRadius: 18, backgroundColor: colors.white,
+    alignItems: 'center', justifyContent: 'center',
+    borderWidth: 2, borderColor: colors.line,
   },
-  dotAnswered: { backgroundColor: '#dbeafe', borderColor: '#3b82f6' },
-  dotCurrent: { borderWidth: 2, borderColor: '#1d4ed8' },
-  dotText: { fontSize: 12, color: '#64748b', fontWeight: '600' },
-  dotTextAnswered: { color: '#1d4ed8', fontWeight: '700' },
-  dotTextCurrent: { color: '#1d4ed8', fontWeight: '800' },
+  dotAnswered: { backgroundColor: colors.blue, borderColor: colors.blue },
+  dotCurrent: { borderColor: colors.yellow, borderWidth: 3 },
+  dotText: { fontSize: 13, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted },
+  dotTextAnswered: { color: colors.white, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
+  dotTextCurrent: { color: colors.blue, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
 
-  body: { padding: 16, paddingBottom: 30 },
-  secTypeBadge: {
-    backgroundColor: '#f1f5f9',
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-    marginBottom: 8,
-  },
-  secTypeText: { fontSize: 11, fontWeight: '700', color: '#475569' },
-  instructionText: { fontSize: 13, color: '#64748b', marginBottom: 12, fontWeight: '500' },
-
-  passageCard: {
-    backgroundColor: '#fff',
-    borderRadius: 14,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    marginBottom: 14,
-    borderLeftWidth: 4,
-    borderLeftColor: '#3b82f6',
-  },
-  passageText: { fontSize: 15, lineHeight: 24, color: '#1e293b' },
-
-  audioCard: {
-    backgroundColor: '#eff6ff',
-    borderRadius: 14,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#bfdbfe',
-    marginBottom: 14,
-    alignItems: 'center',
-  },
-  audioPrompt: { fontSize: 13, color: '#1e40af', fontWeight: '600', marginBottom: 10 },
-  audioPlayBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#2563eb',
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderRadius: 12,
-  },
-  audioIcon: { fontSize: 18 },
-  audioPlayText: { color: '#fff', fontSize: 14, fontWeight: '700' },
-
+  body: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24 },
   questionCard: {
-    backgroundColor: '#fff',
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    marginBottom: 16,
+    backgroundColor: colors.white, borderRadius: 32, padding: 22,
+    marginBottom: 16, overflow: 'hidden', ...shadow,
   },
-  questionText: { fontSize: 17, fontWeight: '800', color: '#0f172a', lineHeight: 24 },
+  decorCircleTop: { position: 'absolute', top: -70, right: -60, width: 190, height: 190, borderRadius: 95, backgroundColor: colors.lightBlue, opacity: 0.65 },
+  decorCircleBottom: { position: 'absolute', bottom: -80, left: -70, width: 180, height: 180, borderRadius: 90, backgroundColor: colors.lightBlue, opacity: 0.5 },
+  cardTopRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16, zIndex: 1 },
+  chip: { backgroundColor: colors.lightBlue, paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill },
+  chipText: { fontSize: 12, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue },
+  audioBtn: { marginLeft: 'auto', width: 48, height: 48, borderRadius: 24, backgroundColor: colors.lightBlue, alignItems: 'center', justifyContent: 'center' },
+  audioBox: { backgroundColor: colors.lightBlue, borderRadius: 22, padding: 16, alignItems: 'center', marginBottom: 16, zIndex: 1 },
+  audioPrompt: { fontSize: 13, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.navy, marginBottom: 12, textAlign: 'center' },
+  audioPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.blue,
+    paddingHorizontal: 18, paddingVertical: 12, borderRadius: radius.pill, ...shadowSmall,
+  },
+  audioPillText: { fontSize: 13, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.white },
+  questionText: { fontSize: 18, fontWeight: '700', color: colors.ink, lineHeight: 30, zIndex: 1 },
 
-  optionsList: { gap: 10 },
-  optionItem: {
-    backgroundColor: '#fff',
-    borderRadius: 14,
-    padding: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: '#e2e8f0',
+  optionsList: { gap: 11 },
+  optionCard: {
+    backgroundColor: colors.white, borderRadius: 26, padding: 16,
+    flexDirection: 'row', alignItems: 'center', gap: 13,
+    borderWidth: 2, borderColor: 'transparent', ...shadowSmall,
   },
-  optionSelected: { backgroundColor: '#eff6ff', borderColor: '#2563eb' },
-  optIndexBadge: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    backgroundColor: '#f1f5f9',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  optIndexBadgeSelected: { backgroundColor: '#2563eb' },
-  optIndexText: { fontSize: 13, fontWeight: '700', color: '#475569' },
-  optIndexTextSelected: { color: '#fff' },
-  optionText: { fontSize: 15, color: '#1e293b', flex: 1, fontWeight: '500' },
-  optionTextSelected: { color: '#1d4ed8', fontWeight: '700' },
+  optionSelected: { backgroundColor: colors.lightBlue, borderColor: colors.blue },
+  optionLetter: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.lightBlue, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  optionLetterSelected: { backgroundColor: colors.blue },
+  optionLetterText: { fontSize: 14, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue },
+  optionLetterTextSelected: { color: colors.white },
+  optionText: { flex: 1, minWidth: 0, fontSize: 16, fontWeight: '700', color: colors.ink, lineHeight: 24 },
+  optionTextSelected: { color: colors.blue },
 
-  footer: {
-    backgroundColor: '#fff',
-    padding: 14,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    borderTopWidth: 1,
-    borderTopColor: '#f1f5f9',
-    gap: 12,
+  footer: { flexDirection: 'row', gap: 11, paddingHorizontal: 20, paddingTop: 6, paddingBottom: 24 },
+  navBtnPrev: {
+    flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.line,
+    paddingVertical: 16, borderRadius: radius.pill, ...shadowSmall,
   },
-  navBtn: {
-    flex: 1,
-    backgroundColor: '#f1f5f9',
-    paddingVertical: 14,
-    borderRadius: 12,
-    alignItems: 'center',
+  navBtnDisabled: { opacity: 0.45 },
+  navBtnPrevText: { fontSize: 15, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue },
+  navBtnPrevTextDisabled: { color: colors.faint },
+  navBtnNext: {
+    flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    backgroundColor: colors.yellow, paddingVertical: 16, borderRadius: radius.pill, ...shadowSmall,
   },
-  navBtnDisabled: { opacity: 0.4 },
-  navBtnText: { fontSize: 14, fontWeight: '700', color: '#475569' },
-  navBtnPrimary: {
-    flex: 1,
-    backgroundColor: '#2563eb',
-    paddingVertical: 14,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  navBtnSubmit: {
-    flex: 1,
-    backgroundColor: '#16a34a',
-    paddingVertical: 14,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  navBtnPrimaryText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  navBtnNextText: { fontSize: 15, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink },
 });

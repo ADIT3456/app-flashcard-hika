@@ -7,7 +7,10 @@ import {
   ScrollView, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Speech from 'expo-speech';
+import { Feather } from '@expo/vector-icons';
+import { colors, radius, shadow, shadowSmall, TAB_BAR_CLEARANCE } from '../../components/theme';
+import { ScreenHeader, SectionHeader, PillButton, IconCircle } from '../../components/ui';
+import { speakJapanese, stopSpeaking } from '../../utils/speech';
 import { getVocabItems, getProgressMap } from '../../db';
 import { MASTERY_CONFIG } from '../../utils/mastery';
 
@@ -41,8 +44,8 @@ export default function MinnaChapterDetailScreen({ route, navigation }) {
   }, [unitId]);
 
   const playAudio = (text) => {
-    Speech.stop();
-    Speech.speak(text, { language: 'ja-JP', pitch: 1.0, rate: 0.85 });
+    stopSpeaking();
+    speakJapanese(text);
   };
 
   const startFlashcard = (mode = 'sequential') => {
@@ -56,9 +59,9 @@ export default function MinnaChapterDetailScreen({ route, navigation }) {
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.safe}>
+      <SafeAreaView style={styles.safe} edges={['top']}>
         <View style={styles.centerBox}>
-          <ActivityIndicator size="large" color="#2563eb" />
+          <ActivityIndicator size="large" color={colors.blue} />
           <Text style={styles.loadingText}>Memuat materi {bab}...</Text>
         </View>
       </SafeAreaView>
@@ -66,41 +69,36 @@ export default function MinnaChapterDetailScreen({ route, navigation }) {
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={12}>
-          <Text style={styles.backBtn}>← Kembali</Text>
-        </TouchableOpacity>
-        <View style={{ alignItems: 'center' }}>
-          <Text style={styles.headerBab}>{bab}</Text>
-          <Text style={styles.headerTitle} numberOfLines={1}>{title}</Text>
-        </View>
-        <View style={{ width: 60 }} />
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={styles.headerWrap}>
+        <ScreenHeader title={bab} onBack={() => navigation.goBack()} />
       </View>
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+        <Text style={styles.pageTitle}>{title}</Text>
+
         {/* Banner Action Flashcard */}
         <View style={styles.actionBanner}>
-          <View style={{ flex: 1 }}>
+          <View style={styles.bannerCircle} />
+          <View style={styles.bannerText}>
+            <Text style={styles.bannerKicker}>FLASHCARD</Text>
             <Text style={styles.bannerTitle}>Latihan Flashcard {bab}</Text>
             <Text style={styles.bannerSubtitle}>{words.length} kosakata dasar dengan contoh kalimat</Text>
           </View>
           <View style={styles.bannerBtnRow}>
-            <TouchableOpacity
-              style={styles.fcBtn}
+            <PillButton
+              label="Mulai"
+              icon="play"
               onPress={() => startFlashcard('sequential')}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.fcBtnText}>Mulai 🎴</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.fcBtn, styles.fcBtnAlt]}
+              style={styles.bannerBtn}
+            />
+            <PillButton
+              label="Acak"
+              icon="shuffle"
+              variant="white"
               onPress={() => startFlashcard('random')}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.fcBtnAltText}>Acak 🔀</Text>
-            </TouchableOpacity>
+              style={styles.bannerBtn}
+            />
           </View>
         </View>
 
@@ -110,26 +108,26 @@ export default function MinnaChapterDetailScreen({ route, navigation }) {
           onPress={() => navigation.navigate('MinnaQuiz', { unitId, bab, title })}
           activeOpacity={0.85}
         >
-          <Text style={styles.quizBannerIcon}>📝</Text>
-          <View style={{ flex: 1 }}>
+          <IconCircle icon="edit-3" bg={colors.white} color={colors.rose} size={48} iconSize={22} />
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.quizBannerTitle}>Tes {bab}</Text>
             <Text style={styles.quizBannerDesc}>Uji hafalan kosakata dengan soal pilihan ganda</Text>
           </View>
-          <Text style={styles.quizBannerArrow}>→</Text>
+          <Feather name="chevron-right" size={22} color={colors.rose} />
         </TouchableOpacity>
 
-        <Text style={styles.sectionHeader}>Daftar Kosakata ({words.length})</Text>
+        <SectionHeader title={`Daftar Kosakata (${words.length})`} />
 
         <View style={styles.wordList}>
-          {words.map((w, idx) => {
+          {words.map((w) => {
             const p = progressMap[w.key];
             const status = p?.status || 'new';
-            const mConfig = MASTERY_CONFIG[status === 'new' ? 'unlearned' : status];
+            const mConfig = MASTERY_CONFIG[status === 'new' ? 'unlearned' : status] || MASTERY_CONFIG.unlearned;
 
             return (
               <View key={w.id} style={styles.wordCard}>
                 <View style={styles.cardTop}>
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <View style={styles.wordLine}>
                       <Text style={styles.wordText}>{w.word}</Text>
                       <Text style={styles.readingText}>[{w.reading}]</Text>
@@ -140,9 +138,10 @@ export default function MinnaChapterDetailScreen({ route, navigation }) {
                   <TouchableOpacity
                     style={styles.soundBtn}
                     onPress={() => playAudio(w.word)}
-                    activeOpacity={0.7}
+                    activeOpacity={0.85}
+                    accessibilityLabel="Dengarkan pengucapan kata"
                   >
-                    <Text style={styles.soundIcon}>🔊</Text>
+                    <Feather name="volume-2" size={19} color={colors.blue} />
                   </TouchableOpacity>
                 </View>
 
@@ -152,9 +151,12 @@ export default function MinnaChapterDetailScreen({ route, navigation }) {
                       style={styles.sentenceRow}
                       onPress={() => playAudio(w.example_sentence)}
                       activeOpacity={0.75}
+                      accessibilityLabel="Dengarkan contoh kalimat"
                     >
                       <Text style={styles.exampleSentence}>例: {w.example_sentence}</Text>
-                      <Text style={styles.exampleMiniSound}>🔊</Text>
+                      <View style={styles.exampleMiniSound}>
+                        <Feather name="volume-2" size={14} color={colors.blue} />
+                      </View>
                     </TouchableOpacity>
                     <Text style={styles.exampleTranslation}>{w.example_translation}</Text>
                   </View>
@@ -162,8 +164,9 @@ export default function MinnaChapterDetailScreen({ route, navigation }) {
 
                 {/* Status Badge */}
                 <View style={[styles.statusBadge, { backgroundColor: mConfig.bg }]}>
-                  <Text style={[styles.statusBadgeText, { color: mConfig.color }]}>
-                    {mConfig.badge} {mConfig.label}
+                  <View style={[styles.statusDot, { backgroundColor: mConfig.color }]} />
+                  <Text style={[styles.statusBadgeText, { color: mConfig.color }]} numberOfLines={1}>
+                    {mConfig.label}
                   </Text>
                 </View>
               </View>
@@ -176,116 +179,119 @@ export default function MinnaChapterDetailScreen({ route, navigation }) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#f8fafc' },
-  header: {
-    backgroundColor: '#fff',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
+  safe: { flex: 1, backgroundColor: colors.bg },
+  headerWrap: { paddingHorizontal: 20, paddingTop: 14 },
+  body: { paddingHorizontal: 20, paddingBottom: TAB_BAR_CLEARANCE },
+  pageTitle: {
+    fontSize: 22, lineHeight: 29, fontWeight: '800',
+    fontFamily: 'Figtree_800ExtraBold', color: colors.ink, marginBottom: 16,
   },
-  backBtn: { fontSize: 14, color: '#64748b', fontWeight: '600' },
-  headerBab: { fontSize: 12, color: '#2563eb', fontWeight: '800' },
-  headerTitle: { fontSize: 15, fontWeight: '800', color: '#0f172a', maxWidth: 220 },
-  body: { padding: 16, paddingBottom: 40 },
 
   actionBanner: {
-    backgroundColor: '#eff6ff',
-    borderRadius: 18,
-    padding: 16,
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: '#bfdbfe',
+    backgroundColor: colors.blue,
+    borderRadius: 32,
+    padding: 22,
+    marginBottom: 16,
+    overflow: 'hidden',
+    ...shadow,
   },
-  bannerTitle: { fontSize: 16, fontWeight: '800', color: '#1e40af', marginBottom: 2 },
-  bannerSubtitle: { fontSize: 12, color: '#3b82f6', marginBottom: 14 },
-  bannerBtnRow: { flexDirection: 'row', gap: 10 },
-  fcBtn: {
-    flex: 1,
-    backgroundColor: '#2563eb',
-    paddingVertical: 12,
-    borderRadius: 12,
-    alignItems: 'center',
+  bannerCircle: {
+    position: 'absolute', right: -50, top: -70, width: 190, height: 190,
+    borderRadius: 95, backgroundColor: 'rgba(255,255,255,0.14)',
   },
-  fcBtnText: { color: '#fff', fontSize: 14, fontWeight: '700' },
-  fcBtnAlt: {
-    backgroundColor: '#fff',
-    borderWidth: 1.5,
-    borderColor: '#2563eb',
+  bannerText: { zIndex: 1, marginBottom: 18 },
+  bannerKicker: {
+    fontSize: 11, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold',
+    color: colors.yellow, letterSpacing: 1.2, marginBottom: 7,
   },
-  fcBtnAltText: { color: '#2563eb', fontSize: 14, fontWeight: '700' },
-
-  sectionHeader: { fontSize: 16, fontWeight: '800', color: '#0f172a', marginBottom: 12 },
-  wordList: { gap: 12 },
-  wordCard: {
-    backgroundColor: '#fff',
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 2,
-    position: 'relative',
+  bannerTitle: {
+    fontSize: 21, lineHeight: 27, fontWeight: '800',
+    fontFamily: 'Figtree_800ExtraBold', color: colors.white, marginBottom: 4,
   },
-  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  wordLine: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginBottom: 4 },
-  wordText: { fontSize: 22, fontWeight: '800', color: '#0f172a' },
-  readingText: { fontSize: 14, color: '#2563eb', fontWeight: '600' },
-  meaningText: { fontSize: 15, fontWeight: '700', color: '#334155' },
-
-  soundBtn: {
-    backgroundColor: '#eff6ff',
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    justifyContent: 'center',
-    alignItems: 'center',
+  bannerSubtitle: {
+    fontSize: 13, lineHeight: 19, fontWeight: '600',
+    fontFamily: 'Figtree_600SemiBold', color: '#D6E4FF',
   },
-  soundIcon: { fontSize: 16 },
-
-  exampleContainer: {
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: '#f1f5f9',
-  },
-  sentenceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  exampleSentence: { fontSize: 14, fontWeight: '600', color: '#1e293b', flex: 1 },
-  exampleMiniSound: { fontSize: 12, marginLeft: 6 },
-  exampleTranslation: { fontSize: 12, color: '#64748b', marginTop: 2 },
-
-  statusBadge: {
-    alignSelf: 'flex-start',
-    marginTop: 10,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-  },
-  statusBadgeText: { fontSize: 10, fontWeight: '700' },
+  bannerBtnRow: { flexDirection: 'row', gap: 10, zIndex: 1 },
+  bannerBtn: { flex: 1, minWidth: 0 },
 
   quizBanner: {
-    backgroundColor: '#fdf4ff',
-    borderRadius: 16,
-    padding: 14,
+    backgroundColor: colors.pink,
+    borderRadius: radius.card,
+    padding: 16,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    marginBottom: 16,
-    borderWidth: 1.5,
-    borderColor: '#e9d5ff',
+    marginBottom: 24,
+    ...shadowSmall,
   },
-  quizBannerIcon: { fontSize: 26 },
-  quizBannerTitle: { fontSize: 14, fontWeight: '800', color: '#7c3aed', marginBottom: 2 },
-  quizBannerDesc: { fontSize: 12, color: '#6d28d9' },
-  quizBannerArrow: { fontSize: 18, fontWeight: '800', color: '#7c3aed' },
+  quizBannerTitle: {
+    fontSize: 16, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold',
+    color: colors.ink, marginBottom: 3,
+  },
+  quizBannerDesc: {
+    fontSize: 12, lineHeight: 17, fontWeight: '600',
+    fontFamily: 'Figtree_600SemiBold', color: colors.muted,
+  },
 
-  centerBox: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  loadingText: { marginTop: 12, fontSize: 14, color: '#64748b' },
+  wordList: { gap: 12 },
+  wordCard: {
+    backgroundColor: colors.white,
+    borderRadius: radius.card,
+    padding: 18,
+    ...shadowSmall,
+  },
+  cardTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  wordLine: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
+  wordText: { fontSize: 22, lineHeight: 29, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink },
+  readingText: { fontSize: 14, color: colors.blue, fontWeight: '600', fontFamily: 'Figtree_600SemiBold' },
+  meaningText: { fontSize: 15, lineHeight: 21, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.navy },
+
+  soundBtn: {
+    backgroundColor: colors.lightBlue,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    justifyContent: 'center',
+    alignItems: 'center',
+    flexShrink: 0,
+  },
+
+  exampleContainer: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+  },
+  sentenceRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  exampleSentence: {
+    flex: 1, minWidth: 0,
+    fontSize: 14, lineHeight: 20, fontWeight: '600',
+    fontFamily: 'Figtree_600SemiBold', color: colors.ink,
+  },
+  exampleMiniSound: {
+    width: 30, height: 30, borderRadius: 15, backgroundColor: colors.lightBlue,
+    alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+  },
+  exampleTranslation: { fontSize: 12, lineHeight: 17, color: colors.muted, marginTop: 4 },
+
+  statusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    marginTop: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+  },
+  statusDot: { width: 7, height: 7, borderRadius: 4, flexShrink: 0 },
+  statusBadgeText: { fontSize: 11, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', flexShrink: 1 },
+
+  centerBox: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32 },
+  loadingText: {
+    marginTop: 14, fontSize: 14, fontWeight: '700', fontFamily: 'Figtree_700Bold',
+    color: colors.muted, textAlign: 'center',
+  },
 });
-

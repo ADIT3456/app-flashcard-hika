@@ -2,19 +2,19 @@
   "expo": {
     "name": "flashcard-hika",
     "slug": "flashcard-hika",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#F3F7FF"
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#E1EEFF"
       },
       "package": "com.flashcardhika.app"
     },
@@ -22,7 +22,17 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-sqlite"
-    ]
+      "expo-sqlite",
+      "expo-font",
+      "expo-status-bar",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Hika memakai foto yang kamu pilih sebagai avatar profil."
+        }
+      ],
+      "expo-audio"
+    ],
+    "backgroundColor": "#F3F7FF"
   }
 }

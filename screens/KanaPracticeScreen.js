@@ -4,8 +4,12 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Dimensions, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Speech from 'expo-speech';
-import { getCharacters, getWeakKana, getProgressMap, updateBatchProgress, recordStudySession } from '../db';
+import { speakJapanese, stopSpeaking } from '../utils/speech';
+import { getCharacters, getWeakKana, getProgressMap, updateBatchProgress, recordStudySession, getSetting } from '../db';
+import { Feather } from '@expo/vector-icons';
+import { colors, radius, shadow, shadowSmall, TAB_BAR_CLEARANCE } from '../components/theme';
+import Mascot from '../components/Mascot';
+import { ProgressBar } from '../components/ui';
 
 const { height: SH } = Dimensions.get('window');
 const CARD_H = Math.max(SH * 0.22, 140);
@@ -39,6 +43,7 @@ export default function KanaPracticeScreen({ route, navigation }) {
   const mode = route?.params?.mode || 'belajar';
   const category = route?.params?.category || 'all';
 
+  const [companionId, setCompanionId] = useState('hika');
   const [pool, setPool] = useState([]);
   const [queue, setQueue] = useState([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -55,8 +60,10 @@ export default function KanaPracticeScreen({ route, navigation }) {
   const timerRef = useRef(null);
   const sessionStart = useRef(new Date().toISOString());
   const questionStartTime = useRef(Date.now());
+  const pendingAdvance = useRef(null);
 
   useEffect(() => {
+    getSetting('companion_id', 'hika').then((id) => setCompanionId(id || 'hika')).catch(() => {});
     let active = true;
     (async () => {
       try {
@@ -104,8 +111,8 @@ export default function KanaPracticeScreen({ route, navigation }) {
 
   const playAudio = useCallback((char) => {
     if (!char) return;
-    Speech.stop();
-    Speech.speak(char, { language: 'ja-JP', pitch: 1.0, rate: 0.85 });
+    stopSpeaking();
+    speakJapanese(char);
   }, []);
 
   const currentOptions = useMemo(() => {
@@ -155,12 +162,10 @@ export default function KanaPracticeScreen({ route, navigation }) {
     const newResults = [...results, newResult];
     setResults(newResults);
 
-    const delay = mode === 'timed_challenge' ? 550 : 1200;
-    setTimeout(() => {
-      // Jika salah atau lama menjawab, masukkan ke antrean belakang untuk dilatih lagi
+    // Mode timed lanjut otomatis; mode lain menunggu tombol "Lanjut" (desain sesi).
+    pendingAdvance.current = () => {
       const newQueue = needsRepeat ? [...queue, currentItem] : queue;
       if (needsRepeat) setQueue(newQueue);
-
       const nextIdx = currentIndex + 1;
       if (nextIdx < newQueue.length) {
         setCurrentIndex(nextIdx);
@@ -171,7 +176,18 @@ export default function KanaPracticeScreen({ route, navigation }) {
       } else {
         finishSessionWith(newResults, false);
       }
-    }, delay);
+    };
+    if (mode === 'timed_challenge') {
+      setTimeout(() => { if (pendingAdvance.current) { const fn = pendingAdvance.current; pendingAdvance.current = null; fn(); } }, 550);
+    }
+  };
+
+  const handleNext = () => {
+    if (pendingAdvance.current) {
+      const fn = pendingAdvance.current;
+      pendingAdvance.current = null;
+      fn();
+    }
   };
 
   const finishSession = async (timeOut) => finishSessionWith(results, timeOut);
@@ -191,14 +207,14 @@ export default function KanaPracticeScreen({ route, navigation }) {
     }
   };
 
-  const modeTitle = mode === 'timed_challenge' ? '⚡ Timed Challenge'
-    : mode === 'weak_spot' ? '🔥 Ulangi yang Sulit' : '📖 Mode Belajar Terpadu';
+  const modeTitle = mode === 'timed_challenge' ? 'Timed Challenge'
+    : mode === 'weak_spot' ? 'Ulangi yang Sulit' : category === 'katakana' ? 'Katakana · Sesi Belajar' : category === 'hiragana' ? 'Hiragana · Sesi Belajar' : 'Kana · Sesi Belajar';
 
   if (loading || (!currentItem && !isFinished)) {
     return (
       <SafeAreaView style={s.safe}>
         <View style={s.center}>
-          <ActivityIndicator size="large" color="#6366f1" />
+          <ActivityIndicator size="large" color={colors.blue} />
           <Text style={s.loadTxt}>Menyiapkan latihan bertahap...</Text>
         </View>
       </SafeAreaView>
@@ -217,7 +233,7 @@ export default function KanaPracticeScreen({ route, navigation }) {
     return (
       <SafeAreaView style={s.safe}>
         <ScrollView contentContainerStyle={s.resultWrap}>
-          <Text style={s.resultEmoji}>{acc >= 80 ? '🎉' : acc >= 60 ? '👍' : '💪'}</Text>
+          <Mascot size={104} variant={companionId} />
           <Text style={s.resultTitle}>Sesi Selesai!</Text>
           <Text style={s.modeSub}>{modeTitle}</Text>
           <View style={s.scoreRow}>
@@ -244,7 +260,7 @@ export default function KanaPracticeScreen({ route, navigation }) {
                   <TouchableOpacity key={w.itemId} style={s.wrongChip} onPress={() => playAudio(w.char)} activeOpacity={0.7}>
                     <Text style={s.wrongChar}>{w.char}</Text>
                     <Text style={s.wrongRomaji}>{w.romaji}</Text>
-                    <Text style={s.chipReason}>{w.isCorrect ? '⏱️ Lambat' : '❌ Salah'}</Text>
+                    <Text style={s.chipReason}>{w.isCorrect ? 'Lambat' : 'Salah'}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
@@ -262,7 +278,7 @@ export default function KanaPracticeScreen({ route, navigation }) {
               questionStartTime.current = Date.now();
             });
           }}>
-            <Text style={s.primaryBtnTxt}>Ulangi Latihan 🔄</Text>
+            <Text style={s.primaryBtnTxt}>Ulangi Latihan</Text>
           </TouchableOpacity>
           <TouchableOpacity style={s.secBtn} onPress={() => navigation.navigate('HomeMain')}>
             <Text style={s.secBtnTxt}>Kembali ke Beranda</Text>
@@ -272,164 +288,245 @@ export default function KanaPracticeScreen({ route, navigation }) {
     );
   }
 
-  const progPct = queue.length > 0 ? Math.min((currentIndex / queue.length) * 100, 100) : 0;
+  const progPct = queue.length > 0 ? Math.min(((currentIndex + (isAnswered ? 1 : 0)) / queue.length) * 100, 100) : 0;
   const isRepeatQuestion = currentIndex >= 20;
 
   return (
-    <SafeAreaView style={s.safe}>
+    <SafeAreaView style={s.safe} edges={['top']}>
       <View style={s.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={12}>
-          <Text style={s.exitTxt}>✕ Keluar</Text>
+        <TouchableOpacity style={s.exitBtn} onPress={() => navigation.goBack()} hitSlop={8} activeOpacity={0.8}>
+          <Feather name="x" size={22} color={colors.ink} />
         </TouchableOpacity>
         <Text style={s.headerTitle}>{modeTitle}</Text>
         {mode === 'timed_challenge'
-          ? <View style={[s.timerBadge, timeLeft <= 10 && s.timerDanger]}><Text style={[s.timerTxt, timeLeft <= 10 && s.timerRed]}>⏱ {timeLeft}s</Text></View>
-          : <Text style={s.counter}>{currentIndex + 1}/{queue.length}</Text>}
+          ? <View style={[s.timerBadge, timeLeft <= 10 && s.timerDanger]}><Feather name="clock" size={14} color={timeLeft <= 10 ? colors.red : colors.blue} /><Text style={[s.timerTxt, timeLeft <= 10 && s.timerRed]}>{timeLeft}s</Text></View>
+          : <Text style={s.counter}>{currentIndex + 1} / {queue.length}</Text>}
       </View>
-      <View style={s.progBg}><View style={[s.progFill, { width: `${progPct}%` }]} /></View>
-      <View style={s.body}>
+      <View style={s.progWrap}><ProgressBar percent={progPct} height={8} /></View>
+
+      <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
         <View style={s.statusRow}>
-          {combo > 1 ? <View style={s.comboBadge}><Text style={s.comboTxt}>🔥 {combo}x Combo!</Text></View> : <View />}
+          {combo > 1
+            ? <View style={s.comboBadge}><Feather name="zap" size={13} color="#C98A00" /><Text style={s.comboTxt}>×{combo} kombinasi</Text></View>
+            : <View />}
           {mode === 'timed_challenge' && <Text style={s.liveSc}>Skor: {score}</Text>}
         </View>
 
         <View style={s.card}>
-          {isRepeatQuestion && (
-            <View style={s.repeatBadge}>
-              <Text style={s.repeatBadgeText}>🔁 Pengulangan</Text>
+          <View style={s.cardCircle} />
+          <View style={s.cardTopRow}>
+            <View style={s.chip}>
+              <Text style={s.chipText}>{isRepeatQuestion ? 'Pengulangan' : mode === 'weak_spot' ? 'Sering salah' : 'Pilih romaji'}</Text>
             </View>
-          )}
-          <Text style={s.char}>{currentItem?.char}</Text>
-          <TouchableOpacity style={s.audioPip} onPress={() => playAudio(currentItem?.char)} activeOpacity={0.7}>
-            <Text style={{ fontSize: 22 }}>🔊</Text>
-          </TouchableOpacity>
-          {mode === 'weak_spot' && <View style={s.weakTag}><Text style={s.weakTagTxt}>Sering salah</Text></View>}
-        </View>
-
-        {/* Feedback box setelah menjawab */}
-        <View style={s.feedbackContainer}>
-          {answerFeedback === 'perfect' && (
-            <View style={[s.feedbackPill, s.feedbackPillSuccess]}>
-              <Text style={s.feedbackTextSuccess}>⚡ Refleks Cepat & Tepat!</Text>
-            </View>
-          )}
-          {answerFeedback === 'slow' && (
-            <View style={[s.feedbackPill, s.feedbackPillWarning]}>
-              <Text style={s.feedbackTextWarning}>⏱️ Benar, tapi agak lama. Soal akan diulang agar makin refleks!</Text>
-            </View>
-          )}
-          {answerFeedback === 'wrong' && (
-            <View style={[s.feedbackPill, s.feedbackPillDanger]}>
-              <Text style={s.feedbackTextDanger}>❌ Belum tepat. Soal akan diulang di akhir sesi!</Text>
-            </View>
-          )}
-          {!answerFeedback && (
-            <Text style={s.hint}>Pilih romaji • Audio berbunyi otomatis saat memilih</Text>
-          )}
+            <TouchableOpacity style={s.audioPip} onPress={() => playAudio(currentItem?.char)} activeOpacity={0.7}>
+              <Feather name="volume-2" size={23} color={colors.blue} />
+            </TouchableOpacity>
+          </View>
+          <View style={s.charBox}>
+            <View style={s.guideV} />
+            <View style={s.guideH} />
+            <Text style={s.char}>{currentItem?.char}</Text>
+          </View>
+          <Text style={s.hint}>Pilih romaji yang tepat</Text>
         </View>
 
         <View style={s.opts}>
           {currentOptions.map((opt, idx) => {
             const isSel = selectedOption === opt;
             const isCorrectOpt = opt === currentItem?.romaji;
+            const showOk = isAnswered && isCorrectOpt;
+            const showBad = isAnswered && isSel && !isCorrectOpt;
             return (
               <TouchableOpacity
                 key={idx}
-                style={[s.optBtn, isAnswered && (isCorrectOpt ? s.optOk : isSel ? s.optBad : null)]}
+                style={[s.optBtn, showOk && s.optOk, showBad && s.optBad]}
                 onPress={() => handleSelect(opt)}
                 disabled={isAnswered}
                 activeOpacity={0.8}
               >
-                <Text style={[s.optTxt, isAnswered && (isCorrectOpt ? s.optTxtOk : isSel ? s.optTxtBad : null)]}>
-                  {opt}
-                </Text>
+                <Text style={[s.optTxt, showOk && s.optTxtOk, showBad && s.optTxtBad]}>{opt}</Text>
+                {showOk && (
+                  <View style={s.optCheck}><Feather name="check" size={15} color={colors.white} /></View>
+                )}
+                {showBad && (
+                  <View style={[s.optCheck, { backgroundColor: colors.red }]}><Feather name="x" size={15} color={colors.white} /></View>
+                )}
               </TouchableOpacity>
             );
           })}
         </View>
-      </View>
+
+        {answerFeedback && (
+          <View style={[s.feedbackBox, answerFeedback === 'wrong' ? s.feedbackBad : s.feedbackGood]}>
+            <View style={s.feedbackIcon}>
+              <Feather name={answerFeedback === 'wrong' ? 'x' : 'check'} size={24} color={answerFeedback === 'wrong' ? colors.red : colors.green} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.feedbackTitle}>
+                {answerFeedback === 'wrong'
+                  ? `Belum tepat. ${currentItem?.char} dibaca “${currentItem?.romaji}”`
+                  : `Benar! ${currentItem?.char} dibaca “${currentItem?.romaji}”`}
+              </Text>
+              <Text style={[s.feedbackSub, answerFeedback === 'wrong' && { color: colors.rose }]}>
+                {answerFeedback === 'perfect' && 'Refleks cepat & tepat!'}
+                {answerFeedback === 'slow' && 'Benar, tapi agak lama — soal diulang agar makin refleks.'}
+                {answerFeedback === 'wrong' && 'Soal akan diulang di akhir sesi.'}
+              </Text>
+            </View>
+            {combo > 1 && (
+              <View style={s.comboPill}>
+                <Feather name="zap" size={14} color="#C98A00" />
+                <Text style={s.comboPillText}>×{combo}</Text>
+              </View>
+            )}
+          </View>
+        )}
+
+        <View style={s.bottomRow}>
+          <TouchableOpacity style={s.audioBtn} activeOpacity={0.85} onPress={() => playAudio(currentItem?.char)}>
+            <Feather name="volume-2" size={19} color={colors.blue} />
+            <Text style={s.audioBtnText}>Putar Audio</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[s.nextBtn, !isAnswered && s.nextBtnDisabled]}
+            activeOpacity={0.85}
+            disabled={!isAnswered}
+            onPress={handleNext}
+          >
+            <Text style={s.nextBtnText}>Lanjut</Text>
+            <Feather name="arrow-right" size={20} color={colors.ink} />
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const s = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#fafafa' },
+  safe: { flex: 1, backgroundColor: colors.bg },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  loadTxt: { marginTop: 12, fontSize: 14, color: '#64748b' },
+  loadTxt: { marginTop: 12, fontSize: 14, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.muted },
   header: {
-    backgroundColor: '#fff', paddingHorizontal: 16, paddingVertical: 12,
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    borderBottomWidth: 1, borderBottomColor: '#f1f5f9',
+    paddingHorizontal: 20, paddingTop: 10, paddingBottom: 14,
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12,
   },
-  exitTxt: { fontSize: 13, color: '#94a3b8', fontWeight: '600', minWidth: 56 },
-  headerTitle: { fontSize: 14, fontWeight: '800', color: '#0f172a', flex: 1, textAlign: 'center' },
-  counter: { fontSize: 13, color: '#64748b', fontWeight: '700', minWidth: 56, textAlign: 'right' },
-  timerBadge: { backgroundColor: '#eff6ff', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, minWidth: 56, alignItems: 'center' },
-  timerDanger: { backgroundColor: '#fee2e2' },
-  timerTxt: { fontSize: 13, fontWeight: '800', color: '#6366f1' },
-  timerRed: { color: '#dc2626' },
-  progBg: { height: 4, backgroundColor: '#e2e8f0' },
-  progFill: { height: 4, backgroundColor: '#6366f1', borderRadius: 2 },
-  body: { flex: 1, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8, justifyContent: 'space-between' },
-  statusRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', height: 26 },
-  comboBadge: { backgroundColor: '#ffedd5', paddingHorizontal: 10, paddingVertical: 2, borderRadius: 12 },
-  comboTxt: { color: '#c2410c', fontWeight: '800', fontSize: 12 },
-  liveSc: { fontSize: 14, fontWeight: '800', color: '#0f172a' },
+  exitBtn: {
+    width: 46, height: 46, borderRadius: 23, backgroundColor: colors.white,
+    alignItems: 'center', justifyContent: 'center', ...shadowSmall,
+  },
+  headerTitle: { fontSize: 17, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink, flex: 1, textAlign: 'center' },
+  counter: { fontSize: 14, color: colors.muted, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', minWidth: 52, textAlign: 'right' },
+  timerBadge: {
+    flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: colors.lightBlue,
+    paddingHorizontal: 12, paddingVertical: 8, borderRadius: radius.pill, minWidth: 64, justifyContent: 'center',
+  },
+  timerDanger: { backgroundColor: colors.pink },
+  timerTxt: { fontSize: 13, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue },
+  timerRed: { color: colors.red },
+  progWrap: { paddingHorizontal: 20 },
+  body: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: TAB_BAR_CLEARANCE },
+  statusRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 28, marginBottom: 8 },
+  comboBadge: {
+    flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.cream,
+    paddingHorizontal: 12, paddingVertical: 5, borderRadius: radius.pill,
+  },
+  comboTxt: { color: '#C98A00', fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', fontSize: 12 },
+  liveSc: { fontSize: 14, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink },
+
   card: {
-    backgroundColor: '#fff', borderRadius: 20, height: CARD_H,
-    justifyContent: 'center', alignItems: 'center',
-    borderWidth: 1.5, borderColor: '#e2e8f0', elevation: 2,
-    shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.06, shadowRadius: 8,
-    position: 'relative',
+    backgroundColor: colors.white, borderRadius: 32, padding: 20, overflow: 'hidden',
+    alignItems: 'center', marginBottom: 18, ...shadow,
   },
-  char: { fontSize: Math.max(SH * 0.1, 68), fontWeight: '800', color: '#0f172a', includeFontPadding: false },
-  audioPip: { position: 'absolute', bottom: 10, right: 12, padding: 6 },
-  repeatBadge: {
-    position: 'absolute', top: 10, left: 12,
-    backgroundColor: '#eff6ff', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8,
+  cardCircle: {
+    position: 'absolute', right: -60, top: -70, width: 190, height: 190,
+    borderRadius: 95, backgroundColor: colors.lightBlue, opacity: 0.55,
   },
-  repeatBadgeText: { fontSize: 10, fontWeight: '800', color: '#2563eb' },
-  weakTag: { position: 'absolute', top: 10, right: 12, backgroundColor: '#fee2e2', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
-  weakTagTxt: { fontSize: 10, fontWeight: '800', color: '#b91c1c' },
-  feedbackContainer: { minHeight: 28, justifyContent: 'center', alignItems: 'center', marginVertical: 4 },
-  feedbackPill: { paddingHorizontal: 12, paddingVertical: 4, borderRadius: 12 },
-  feedbackPillSuccess: { backgroundColor: '#dcfce7' },
-  feedbackTextSuccess: { fontSize: 12, fontWeight: '700', color: '#15803d' },
-  feedbackPillWarning: { backgroundColor: '#fef3c7' },
-  feedbackTextWarning: { fontSize: 11, fontWeight: '700', color: '#b45309' },
-  feedbackPillDanger: { backgroundColor: '#fee2e2' },
-  feedbackTextDanger: { fontSize: 11, fontWeight: '700', color: '#b91c1c' },
-  hint: { fontSize: 11, color: '#94a3b8', textAlign: 'center', fontStyle: 'italic' },
-  opts: { gap: 10, marginBottom: 4 },
+  cardTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', alignSelf: 'stretch', marginBottom: 14, zIndex: 1 },
+  chip: { backgroundColor: colors.lightBlue, paddingHorizontal: 16, paddingVertical: 8, borderRadius: radius.pill },
+  chipText: { fontSize: 12, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue },
+  audioPip: {
+    width: 46, height: 46, borderRadius: 23, backgroundColor: colors.lightBlue,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  charBox: {
+    width: 210, height: 210, maxWidth: '80%', borderRadius: 30, borderWidth: 1.5,
+    borderColor: colors.line, alignItems: 'center', justifyContent: 'center', marginBottom: 16, zIndex: 1,
+  },
+  guideV: { position: 'absolute', top: 14, bottom: 14, width: 1, backgroundColor: colors.line },
+  guideH: { position: 'absolute', left: 14, right: 14, height: 1, backgroundColor: colors.line },
+  char: { fontSize: Math.max(SH * 0.13, 92), fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink, includeFontPadding: false },
+  hint: { fontSize: 14, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.muted, zIndex: 1 },
+
+  opts: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 16 },
   optBtn: {
-    backgroundColor: '#fff', borderRadius: 14, paddingVertical: 14, alignItems: 'center',
-    borderWidth: 1.5, borderColor: '#e2e8f0', elevation: 1,
+    width: '48%', flexGrow: 1, backgroundColor: colors.white, borderRadius: 22,
+    paddingVertical: 19, alignItems: 'center', justifyContent: 'center',
+    borderWidth: 1.5, borderColor: colors.line, ...shadowSmall,
   },
-  optOk: { backgroundColor: '#dcfce7', borderColor: '#16a34a' },
-  optBad: { backgroundColor: '#fee2e2', borderColor: '#dc2626' },
-  optTxt: { fontSize: 20, fontWeight: '800', color: '#0f172a' },
-  optTxtOk: { color: '#15803d' },
-  optTxtBad: { color: '#b91c1c' },
-  resultWrap: { flexGrow: 1, padding: 20, alignItems: 'center', justifyContent: 'center' },
-  resultEmoji: { fontSize: 56, marginBottom: 8 },
-  resultTitle: { fontSize: 24, fontWeight: '800', color: '#0f172a', marginBottom: 2 },
-  modeSub: { fontSize: 13, color: '#64748b', marginBottom: 16 },
+  optOk: { backgroundColor: colors.mint, borderColor: colors.green },
+  optBad: { backgroundColor: colors.pink, borderColor: colors.red },
+  optTxt: { fontSize: 19, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink },
+  optTxtOk: { color: colors.greenDark },
+  optTxtBad: { color: colors.rose },
+  optCheck: {
+    position: 'absolute', right: 14, width: 27, height: 27, borderRadius: 14,
+    backgroundColor: colors.green, alignItems: 'center', justifyContent: 'center',
+  },
+
+  feedbackBox: {
+    flexDirection: 'row', alignItems: 'center', gap: 13, borderRadius: 26,
+    padding: 16, marginBottom: 18,
+  },
+  feedbackGood: { backgroundColor: colors.mint },
+  feedbackBad: { backgroundColor: colors.pink },
+  feedbackIcon: {
+    width: 48, height: 48, borderRadius: 24, backgroundColor: colors.white,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  feedbackTitle: { fontSize: 15, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink, marginBottom: 2 },
+  feedbackSub: { fontSize: 12, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.greenDark, lineHeight: 16 },
+  comboPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: colors.white,
+    paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.pill,
+  },
+  comboPillText: { fontSize: 13, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink },
+
+  bottomRow: { flexDirection: 'row', gap: 12, marginTop: 2 },
+  audioBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.line,
+    borderRadius: radius.pill, paddingVertical: 16, paddingHorizontal: 20,
+  },
+  audioBtnText: { fontSize: 14, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue },
+  nextBtn: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10,
+    backgroundColor: colors.yellow, borderRadius: radius.pill, paddingVertical: 16, ...shadowSmall,
+  },
+  nextBtnDisabled: { opacity: 0.45 },
+  nextBtnText: { fontSize: 16, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink },
+
+  resultWrap: { flexGrow: 1, padding: 24, paddingBottom: TAB_BAR_CLEARANCE, alignItems: 'center', justifyContent: 'center' },
+  resultTitle: { fontSize: 26, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink, marginTop: 12, marginBottom: 2 },
+  modeSub: { fontSize: 13, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.muted, marginBottom: 16 },
   scoreRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6, marginBottom: 16 },
-  scoreBig: { fontSize: 40, fontWeight: '900', color: '#6366f1' },
-  scoreUnit: { fontSize: 16, fontWeight: '700', color: '#334155' },
+  scoreBig: { fontSize: 42, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue },
+  scoreUnit: { fontSize: 16, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted },
   pills: { flexDirection: 'row', gap: 10, marginBottom: 16, width: '100%' },
-  pill: { flex: 1, backgroundColor: '#fff', borderRadius: 14, paddingVertical: 12, alignItems: 'center', borderWidth: 1, borderColor: '#e2e8f0' },
-  pillV: { fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 2 },
-  pillL: { fontSize: 10, color: '#64748b', fontWeight: '600' },
+  pill: { flex: 1, backgroundColor: colors.white, borderRadius: 22, paddingVertical: 14, alignItems: 'center', ...shadowSmall },
+  pillV: { fontSize: 18, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink, marginBottom: 2 },
+  pillL: { fontSize: 10, color: colors.muted, fontWeight: '700', fontFamily: 'Figtree_700Bold' },
   wrongBox: { width: '100%', marginBottom: 16 },
-  wrongTitle: { fontSize: 12, fontWeight: '700', color: '#64748b', marginBottom: 8, textAlign: 'center' },
+  wrongTitle: { fontSize: 12, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted, marginBottom: 8, textAlign: 'center' },
   wrongRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
-  wrongChip: { backgroundColor: '#fef2f2', borderWidth: 1, borderColor: '#fecaca', borderRadius: 10, paddingVertical: 6, paddingHorizontal: 12, alignItems: 'center' },
-  wrongChar: { fontSize: 22, fontWeight: '800', color: '#0f172a' },
-  wrongRomaji: { fontSize: 10, color: '#94a3b8', fontWeight: '600' },
-  chipReason: { fontSize: 9, color: '#b91c1c', fontWeight: '700', marginTop: 2 },
-  primaryBtn: { backgroundColor: '#6366f1', width: '100%', paddingVertical: 15, borderRadius: 14, alignItems: 'center', marginBottom: 10 },
-  primaryBtnTxt: { color: '#fff', fontSize: 15, fontWeight: '700' },
-  secBtn: { width: '100%', paddingVertical: 12, alignItems: 'center' },
-  secBtnTxt: { color: '#94a3b8', fontSize: 14, fontWeight: '600' },
+  wrongChip: { backgroundColor: colors.pink, borderRadius: 18, paddingVertical: 8, paddingHorizontal: 14, alignItems: 'center' },
+  wrongChar: { fontSize: 22, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink },
+  wrongRomaji: { fontSize: 10, color: colors.muted, fontWeight: '700', fontFamily: 'Figtree_700Bold' },
+  chipReason: { fontSize: 9, color: colors.rose, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', marginTop: 2 },
+  primaryBtn: { backgroundColor: colors.yellow, width: '100%', paddingVertical: 16, borderRadius: radius.pill, alignItems: 'center', marginBottom: 10, ...shadowSmall },
+  primaryBtnTxt: { color: colors.ink, fontSize: 15, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
+  secBtn: {
+    width: '100%', paddingVertical: 14, alignItems: 'center', backgroundColor: colors.white,
+    borderRadius: radius.pill, borderWidth: 1.5, borderColor: colors.line,
+  },
+  secBtnTxt: { color: colors.blue, fontSize: 14, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
 });

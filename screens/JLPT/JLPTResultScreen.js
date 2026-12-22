@@ -1,7 +1,14 @@
+// screens/JLPT/JLPTResultScreen.js
+// Hasil simulasi JLPT + pembahasan — tampilan mengikuti flashcard Kana (preview 02)
+
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Feather } from '@expo/vector-icons';
 import { getKotobaById } from '../../data/kotoba';
+import { colors, radius, shadow, shadowSmall } from '../../components/theme';
+import { ProgressBar, PillButton, SectionHeader } from '../../components/ui';
+import Mascot from '../../components/Mascot';
 
 export default function JLPTResultScreen({ route, navigation }) {
   const {
@@ -15,6 +22,7 @@ export default function JLPTResultScreen({ route, navigation }) {
 
   const percent = totalCount > 0 ? Math.round((correctCount / totalCount) * 100) : 0;
   const isPassed = percent >= 60;
+  const wrongCount = Math.max(totalCount - correctCount, 0);
 
   // Section breakdown
   const sectionStats = {};
@@ -31,71 +39,87 @@ export default function JLPTResultScreen({ route, navigation }) {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
-      {/* Header */}
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Hasil Simulasi Ujian {level}</Text>
-        <TouchableOpacity onPress={() => navigation.navigate('JLPTHome')} hitSlop={12}>
-          <Text style={styles.closeBtnText}>Selesai ✕</Text>
-        </TouchableOpacity>
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={styles.headerWrap}>
+        <View style={styles.header}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            activeOpacity={0.85}
+            onPress={() => navigation.navigate('JLPTHome')}
+            accessibilityLabel="Selesai, kembali ke menu JLPT"
+          >
+            <Feather name="x" size={22} color={colors.ink} />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle} numberOfLines={1}>Hasil Simulasi {level}</Text>
+          <View style={[styles.percentPill, { backgroundColor: isPassed ? colors.mint : colors.pink }]}>
+            <Text style={[styles.percentPillText, { color: isPassed ? colors.greenDark : colors.rose }]}>
+              {percent}%
+            </Text>
+          </View>
+        </View>
       </View>
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        {/* Pass/Fail Card */}
-        <View style={[styles.resultCard, isPassed ? styles.resultCardPass : styles.resultCardFail]}>
-          <Text style={styles.resultEmoji}>{isPassed ? '🏆' : '📚'}</Text>
-          <Text style={styles.resultTitle}>{isPassed ? 'LULUS (合格) !' : 'BELUM LULUS (不合格)'}</Text>
+        {/* Kartu lulus / belum lulus */}
+        <View style={[styles.resultCard, { backgroundColor: isPassed ? colors.mint : colors.pink }]}>
+          <View style={styles.decorCircle} />
+          <Mascot size={118} />
+          <View style={[styles.passBadge, { backgroundColor: isPassed ? colors.green : colors.rose }]}>
+            <Feather name={isPassed ? 'award' : 'book-open'} size={15} color={colors.white} />
+            <Text style={styles.passBadgeText}>{isPassed ? 'LULUS · 合格' : 'BELUM LULUS · 不合格'}</Text>
+          </View>
           <Text style={styles.resultSub}>
-            {isPassed ? 'Selamat! Skor kamu telah melampaui batas standar kelulusan.' : 'Jangan berkecil hati, pelajari kembali topik yang masih lemah.'}
+            {isPassed
+              ? 'Selamat! Skor kamu telah melampaui batas standar kelulusan.'
+              : 'Jangan berkecil hati, pelajari kembali topik yang masih lemah.'}
           </Text>
 
           <View style={styles.scoreRow}>
             <View style={styles.scoreItem}>
-              <Text style={styles.scoreBig}>{percent}%</Text>
+              <Text style={[styles.scoreBig, { color: colors.blue }]}>{percent}%</Text>
               <Text style={styles.scoreLabel}>Akurasi</Text>
             </View>
             <View style={styles.divider} />
             <View style={styles.scoreItem}>
-              <Text style={styles.scoreBig}>{correctCount}/{totalCount}</Text>
+              <Text style={[styles.scoreBig, { color: colors.greenDark }]}>{correctCount}/{totalCount}</Text>
               <Text style={styles.scoreLabel}>Soal Benar</Text>
             </View>
             <View style={styles.divider} />
             <View style={styles.scoreItem}>
-              <Text style={styles.scoreBig}>{formatTime(timeSpent)}</Text>
+              <Text style={[styles.scoreBig, { color: colors.rose }]}>{wrongCount}</Text>
+              <Text style={styles.scoreLabel}>Perlu Ulang</Text>
+            </View>
+            <View style={styles.divider} />
+            <View style={styles.scoreItem}>
+              <Text style={[styles.scoreBig, { color: '#B7791F' }]}>{formatTime(timeSpent)}</Text>
               <Text style={styles.scoreLabel}>Waktu</Text>
             </View>
           </View>
         </View>
 
-        {/* Breakdown Per Section */}
-        <Text style={styles.sectionHeader}>Analisis Per Bagian</Text>
-        <View style={styles.breakdownList}>
-          {Object.entries(sectionStats).map(([sec, stat]) => {
-            const secPercent = Math.round((stat.correct / stat.total) * 100);
+        {/* Analisis per bagian */}
+        <SectionHeader title="Analisis Per Bagian" />
+        <View style={styles.breakdownCard}>
+          {Object.entries(sectionStats).map(([sec, stat], i, arr) => {
+            const secPercent = stat.total > 0 ? Math.round((stat.correct / stat.total) * 100) : 0;
             return (
-              <View key={sec} style={styles.breakdownItem}>
+              <View key={sec} style={[styles.breakdownItem, i < arr.length - 1 && styles.breakdownItemGap]}>
                 <View style={styles.breakdownTop}>
-                  <Text style={styles.breakdownName}>{sec.toUpperCase()}</Text>
+                  <Text style={styles.breakdownName}>{sec.replace('_', ' ').toUpperCase()}</Text>
                   <Text style={styles.breakdownScore}>{stat.correct}/{stat.total} ({secPercent}%)</Text>
                 </View>
-                <View style={styles.barBg}>
-                  <View
-                    style={[
-                      styles.barFill,
-                      {
-                        width: `${secPercent}%`,
-                        backgroundColor: secPercent >= 60 ? '#16a34a' : '#ef4444',
-                      },
-                    ]}
-                  />
-                </View>
+                <ProgressBar
+                  percent={secPercent}
+                  height={9}
+                  color={secPercent >= 60 ? colors.green : colors.rose}
+                />
               </View>
             );
           })}
         </View>
 
-        {/* Detailed Question Review */}
-        <Text style={styles.sectionHeader}>Review Jawaban & Pembahasan</Text>
+        {/* Review jawaban & pembahasan */}
+        <SectionHeader title="Review & Pembahasan" subtitle={`${questions.length} soal`} />
         <View style={styles.reviewList}>
           {questions.map((q, idx) => {
             const userChoice = userAnswers[idx];
@@ -105,33 +129,54 @@ export default function JLPTResultScreen({ route, navigation }) {
             return (
               <View key={q.id || idx} style={styles.reviewCard}>
                 <View style={styles.reviewCardHeader}>
-                  <Text style={styles.reviewQNum}>No. {idx + 1} ({secName})</Text>
-                  <View style={[styles.statusBadge, isCorrect ? styles.statusBadgePass : styles.statusBadgeFail]}>
-                    <Text style={[styles.statusText, isCorrect ? styles.statusTextPass : styles.statusTextFail]}>
-                      {isCorrect ? '✅ Benar' : '❌ Salah'}
+                  <View style={styles.reviewNumChip}>
+                    <Text style={styles.reviewNumText}>No. {idx + 1} · {secName}</Text>
+                  </View>
+                  <View style={[styles.statusBadge, { backgroundColor: isCorrect ? colors.mint : colors.pink }]}>
+                    <Feather
+                      name={isCorrect ? 'check-circle' : 'x-circle'}
+                      size={14}
+                      color={isCorrect ? colors.greenDark : colors.rose}
+                    />
+                    <Text style={[styles.statusText, { color: isCorrect ? colors.greenDark : colors.rose }]}>
+                      {isCorrect ? 'Benar' : 'Salah'}
                     </Text>
                   </View>
                 </View>
 
                 <Text style={styles.reviewQuestion}>{q.question || q.questionText}</Text>
 
-                <View style={styles.answerCompare}>
-                  <Text style={styles.answerText}>
-                    Jawabanmu: <Text style={isCorrect ? styles.ansCorrect : styles.ansWrong}>{userChoice !== undefined && q.options ? q.options[userChoice] : 'Tidak dijawab'}</Text>
-                  </Text>
-                  {!isCorrect && (
-                    <Text style={styles.answerText}>
-                      Kunci Jawaban: <Text style={styles.ansCorrect}>{q.options ? q.options[correctIdx] : '-'}</Text>
+                <View style={styles.answerBox}>
+                  <View style={styles.answerRow}>
+                    <Text style={styles.answerLabel}>Jawabanmu</Text>
+                    <Text style={[styles.answerValue, { color: isCorrect ? colors.greenDark : colors.rose }]}>
+                      {userChoice !== undefined && q.options ? q.options[userChoice] : 'Tidak dijawab'}
                     </Text>
+                  </View>
+                  {!isCorrect && (
+                    <View style={styles.answerRow}>
+                      <Text style={styles.answerLabel}>Kunci Jawaban</Text>
+                      <Text style={[styles.answerValue, { color: colors.greenDark }]}>
+                        {q.options ? q.options[correctIdx] : '-'}
+                      </Text>
+                    </View>
                   )}
                 </View>
 
-                <Text style={styles.explanationText}>💡 {q.explanation}</Text>
+                {!!q.explanation && (
+                  <View style={styles.explanationBox}>
+                    <View style={styles.explanationHeader}>
+                      <Feather name="book-open" size={15} color={colors.blue} />
+                      <Text style={styles.explanationTitle}>Pembahasan</Text>
+                    </View>
+                    <Text style={styles.explanationText}>{q.explanation}</Text>
+                  </View>
+                )}
 
-                {/* Related Kotoba Link */}
+                {/* Kosakata terkait */}
                 {q.relatedVocabulary && q.relatedVocabulary.length > 0 && (
-                  <View style={styles.relatedVocabBox}>
-                    <Text style={styles.relatedTitle}>Pelajari Kosakata di Kotoba:</Text>
+                  <View style={styles.relatedBox}>
+                    <Text style={styles.relatedTitle}>Pelajari kosakata di Kotoba:</Text>
                     <View style={styles.relatedChips}>
                       {q.relatedVocabulary.map((wordId) => {
                         const w = getKotobaById(wordId);
@@ -140,11 +185,13 @@ export default function JLPTResultScreen({ route, navigation }) {
                           <TouchableOpacity
                             key={wordId}
                             style={styles.relatedChip}
+                            activeOpacity={0.85}
                             onPress={() => navigation.navigate('KotobaDetail', { wordId: w.id })}
                           >
                             <Text style={styles.relatedChipText}>
-                              {w.word} ({w.meaning_id}) ↗
+                              {w.word} ({w.meaning_id})
                             </Text>
+                            <Feather name="arrow-up-right" size={14} color={colors.blue} />
                           </TouchableOpacity>
                         );
                       })}
@@ -155,98 +202,90 @@ export default function JLPTResultScreen({ route, navigation }) {
             );
           })}
         </View>
+
+        <PillButton
+          label="Kembali ke Menu JLPT"
+          icon="home"
+          style={styles.bottomBtn}
+          onPress={() => navigation.navigate('JLPTHome')}
+        />
+        <PillButton
+          label="Lihat Progres JLPT"
+          icon="bar-chart-2"
+          variant="white"
+          style={styles.bottomBtn}
+          onPress={() => navigation.navigate('JLPTProgress')}
+        />
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#f8fafc' },
-  header: {
-    backgroundColor: '#fff',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
-  },
-  headerTitle: { fontSize: 16, fontWeight: '800', color: '#1e293b' },
-  closeBtnText: { fontSize: 14, fontWeight: '700', color: '#2563eb' },
-  body: { padding: 16, paddingBottom: 40 },
+  safe: { flex: 1, backgroundColor: colors.bg },
+  headerWrap: { paddingHorizontal: 20, paddingTop: 14 },
+  header: { flexDirection: 'row', alignItems: 'center' },
+  backBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', ...shadowSmall },
+  headerTitle: { flex: 1, minWidth: 0, textAlign: 'center', fontSize: 17, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink, paddingHorizontal: 8 },
+  percentPill: { paddingHorizontal: 14, paddingVertical: 11, borderRadius: radius.pill, flexShrink: 0 },
+  percentPillText: { fontSize: 14, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
+
+  body: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 32 },
 
   resultCard: {
-    borderRadius: 20,
-    padding: 20,
-    alignItems: 'center',
-    marginBottom: 20,
-    borderWidth: 1,
+    borderRadius: 32, padding: 22, alignItems: 'center',
+    marginBottom: 26, overflow: 'hidden', ...shadow,
   },
-  resultCardPass: { backgroundColor: '#f0fdf4', borderColor: '#bbf7d0' },
-  resultCardFail: { backgroundColor: '#fef2f2', borderColor: '#fecaca' },
-  resultEmoji: { fontSize: 48, marginBottom: 8 },
-  resultTitle: { fontSize: 20, fontWeight: '800', color: '#0f172a', marginBottom: 4 },
-  resultSub: { fontSize: 13, color: '#64748b', textAlign: 'center', marginBottom: 16 },
-
+  decorCircle: { position: 'absolute', top: -80, right: -60, width: 200, height: 200, borderRadius: 100, backgroundColor: 'rgba(255,255,255,0.45)' },
+  passBadge: {
+    flexDirection: 'row', alignItems: 'center', gap: 7,
+    paddingHorizontal: 16, paddingVertical: 9, borderRadius: radius.pill, marginTop: 12,
+  },
+  passBadgeText: { fontSize: 14, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.white },
+  resultSub: {
+    fontSize: 13, fontWeight: '600', fontFamily: 'Figtree_600SemiBold',
+    color: colors.muted, textAlign: 'center', lineHeight: 19, marginTop: 12, marginBottom: 18,
+  },
   scoreRow: {
-    flexDirection: 'row',
-    width: '100%',
-    justifyContent: 'space-around',
-    alignItems: 'center',
-    backgroundColor: '#fff',
-    borderRadius: 14,
-    paddingVertical: 12,
+    flexDirection: 'row', alignSelf: 'stretch', alignItems: 'center',
+    backgroundColor: colors.white, borderRadius: 24, paddingVertical: 16, paddingHorizontal: 6,
   },
-  scoreItem: { alignItems: 'center' },
-  scoreBig: { fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 2 },
-  scoreLabel: { fontSize: 11, color: '#64748b', fontWeight: '600' },
-  divider: { width: 1, height: 28, backgroundColor: '#e2e8f0' },
+  scoreItem: { flex: 1, minWidth: 0, alignItems: 'center' },
+  scoreBig: { fontSize: 17, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', marginBottom: 3 },
+  scoreLabel: { fontSize: 11, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted, textAlign: 'center' },
+  divider: { width: 1, height: 32, backgroundColor: colors.line },
 
-  sectionHeader: { fontSize: 16, fontWeight: '800', color: '#1e293b', marginBottom: 12, marginTop: 4 },
-  breakdownList: { backgroundColor: '#fff', borderRadius: 16, padding: 16, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 20, gap: 14 },
-  breakdownItem: {},
-  breakdownTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
-  breakdownName: { fontSize: 13, fontWeight: '700', color: '#334155' },
-  breakdownScore: { fontSize: 13, fontWeight: '700', color: '#0f172a' },
-  barBg: { height: 6, backgroundColor: '#f1f5f9', borderRadius: 3, overflow: 'hidden' },
-  barFill: { height: '100%', borderRadius: 3 },
+  breakdownCard: { backgroundColor: colors.white, borderRadius: 28, padding: 20, marginBottom: 26, ...shadowSmall },
+  breakdownItemGap: { marginBottom: 18 },
+  breakdownTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 9 },
+  breakdownName: { flex: 1, minWidth: 0, fontSize: 13, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink },
+  breakdownScore: { fontSize: 13, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.muted },
 
-  reviewList: { gap: 14 },
-  reviewCard: {
-    backgroundColor: '#fff',
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-  },
-  reviewCardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  reviewQNum: { fontSize: 13, fontWeight: '700', color: '#64748b' },
-  statusBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
-  statusBadgePass: { backgroundColor: '#dcfce7' },
-  statusBadgeFail: { backgroundColor: '#fee2e2' },
-  statusText: { fontSize: 11, fontWeight: '700' },
-  statusTextPass: { color: '#15803d' },
-  statusTextFail: { color: '#b91c1c' },
+  reviewList: { gap: 14, marginBottom: 22 },
+  reviewCard: { backgroundColor: colors.white, borderRadius: 28, padding: 19, ...shadowSmall },
+  reviewCardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 14 },
+  reviewNumChip: { flexShrink: 1, backgroundColor: colors.lightBlue, paddingHorizontal: 13, paddingVertical: 8, borderRadius: radius.pill },
+  reviewNumText: { fontSize: 12, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue },
+  statusBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 13, paddingVertical: 8, borderRadius: radius.pill, flexShrink: 0 },
+  statusText: { fontSize: 12, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
+  reviewQuestion: { fontSize: 16, fontWeight: '700', color: colors.ink, lineHeight: 26, marginBottom: 14 },
+  answerBox: { backgroundColor: colors.bg, borderRadius: 20, padding: 15, gap: 9, marginBottom: 12 },
+  answerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  answerLabel: { width: 104, flexShrink: 0, fontSize: 12, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.muted, lineHeight: 20 },
+  answerValue: { flex: 1, minWidth: 0, fontSize: 14, fontWeight: '700', lineHeight: 20 },
+  explanationBox: { backgroundColor: colors.lightBlue, borderRadius: 20, padding: 15 },
+  explanationHeader: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 7 },
+  explanationTitle: { fontSize: 13, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.navy },
+  explanationText: { fontSize: 13, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: '#2E3D66', lineHeight: 20 },
 
-  reviewQuestion: { fontSize: 15, fontWeight: '700', color: '#0f172a', marginBottom: 10, lineHeight: 22 },
-  answerCompare: { backgroundColor: '#f8fafc', padding: 10, borderRadius: 10, marginBottom: 10, gap: 4 },
-  answerText: { fontSize: 13, color: '#475569' },
-  ansCorrect: { color: '#16a34a', fontWeight: '700' },
-  ansWrong: { color: '#ef4444', fontWeight: '700' },
-
-  explanationText: { fontSize: 13, color: '#334155', lineHeight: 20 },
-
-  relatedVocabBox: { marginTop: 12, borderTopWidth: 1, borderTopColor: '#f1f5f9', paddingTop: 10 },
-  relatedTitle: { fontSize: 12, fontWeight: '700', color: '#2563eb', marginBottom: 6 },
-  relatedChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  relatedBox: { marginTop: 14 },
+  relatedTitle: { fontSize: 12, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.blue, marginBottom: 9 },
+  relatedChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   relatedChip: {
-    backgroundColor: '#eff6ff',
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#bfdbfe',
+    flexDirection: 'row', alignItems: 'center', gap: 5,
+    backgroundColor: colors.lightBlue, paddingVertical: 9, paddingHorizontal: 13, borderRadius: radius.pill,
   },
-  relatedChipText: { fontSize: 12, color: '#1d4ed8', fontWeight: '600' },
+  relatedChipText: { fontSize: 12, fontWeight: '700', color: colors.blue },
+
+  bottomBtn: { marginBottom: 12 },
 });

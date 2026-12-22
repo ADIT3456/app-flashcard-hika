@@ -1,3 +1,6 @@
+// screens/ProgressScreen.js
+// Progres penguasaan karakter — redesign paket Hika (preview 05-progres-karakter)
+
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet,
@@ -5,9 +8,19 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
-import * as Speech from 'expo-speech';
-import { getCharacters, getProgressMap, resetDatabaseProgress } from '../db';
-import { MASTERY_CONFIG, getMasteryLevel } from '../utils/mastery';
+import { speakJapanese } from '../utils/speech';
+import { Feather } from '@expo/vector-icons';
+import { getCharacters, getProgressMap, resetDatabaseProgress, getLessonProgressMap } from '../db';
+import { TOTAL_LESSONS, getActiveLesson } from '../data/lessons';
+import { getMasteryLevel } from '../utils/mastery';
+import { colors, radius, shadow, shadowSmall, TAB_BAR_CLEARANCE } from '../components/theme';
+import { Segmented, ProgressBar } from '../components/ui';
+
+const STATUS_STYLE = {
+  mastered: { bg: colors.mint, border: colors.green, dot: colors.green, romaji: colors.greenDark },
+  learning: { bg: colors.cream, border: '#F2B705', dot: '#F2A007', romaji: '#B97A08' },
+  unlearned: { bg: colors.white, border: colors.line, dot: '#C7D8F8', romaji: colors.faint },
+};
 
 export default function ProgressScreen({ navigation }) {
   const isFocused = useIsFocused();
@@ -15,15 +28,18 @@ export default function ProgressScreen({ navigation }) {
   const [allItems, setAllItems] = useState([]);
   const [progressMap, setProgressMap] = useState({});
   const [loading, setLoading] = useState(true);
+  const [lessonMap, setLessonMap] = useState({});
 
   const refreshData = async () => {
     try {
-      const [items, pMap] = await Promise.all([
+      const [items, pMap, lMap] = await Promise.all([
         getCharacters(filter),
         getProgressMap('kana'),
+        getLessonProgressMap().catch(() => ({})),
       ]);
       setAllItems(items);
       setProgressMap(pMap || {});
+      setLessonMap(lMap || {});
     } catch (err) {
       console.warn('Error loading progress:', err);
     } finally {
@@ -37,19 +53,16 @@ export default function ProgressScreen({ navigation }) {
     }
   }, [isFocused, filter]);
 
-  // Calculate summary stats
   const stats = useMemo(() => {
     let mastered = 0;
     let learning = 0;
     let unlearned = 0;
-
     allItems.forEach((item) => {
       const status = progressMap[item.key]?.status || 'new';
       if (status === 'mastered') mastered++;
       else if (status === 'learning') learning++;
       else unlearned++;
     });
-
     const total = allItems.length;
     const percentage = total > 0 ? Math.round((mastered / total) * 100) : 0;
     return { mastered, learning, unlearned, total, percentage };
@@ -57,7 +70,7 @@ export default function ProgressScreen({ navigation }) {
 
   const handleReset = () => {
     Alert.alert(
-      'Reset Progress',
+      'Reset Progres',
       'Apakah kamu yakin ingin mereset semua data riwayat kuis dan level penguasaan?',
       [
         { text: 'Batal', style: 'cancel' },
@@ -74,234 +87,214 @@ export default function ProgressScreen({ navigation }) {
   };
 
   const playSound = (item) => {
-    Speech.speak(item.char, { language: 'ja-JP', pitch: 1.0, rate: 0.9 });
+    speakJapanese(item.char);
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Level Penguasaan Karakter</Text>
-      </View>
-
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        {/* Overall Mastery Card */}
-        <View style={styles.summaryCard}>
-          <View style={styles.summaryTop}>
-            <Text style={styles.summaryHeading}>Tingkat Penguasaan</Text>
-            <Text style={styles.summaryPercent}>{stats.percentage}%</Text>
+        <View style={styles.header}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.headerTitle}>Progres</Text>
+            <Text style={styles.headerSub}>Level penguasaan karakter</Text>
           </View>
-
-          {/* Progress Bar */}
-          <View style={styles.barContainer}>
-            <View style={[styles.barFill, { width: `${stats.percentage}%` }]} />
-          </View>
-
-          {/* Badge Counts */}
-          <View style={styles.badgeRow}>
-            <View style={[styles.badgePill, { backgroundColor: MASTERY_CONFIG.mastered.bg }]}>
-              <Text style={[styles.badgeText, { color: MASTERY_CONFIG.mastered.color }]}>
-                🟢 {stats.mastered} Mahir
-              </Text>
-            </View>
-            <View style={[styles.badgePill, { backgroundColor: MASTERY_CONFIG.learning.bg }]}>
-              <Text style={[styles.badgeText, { color: MASTERY_CONFIG.learning.color }]}>
-                🟡 {stats.learning} Belajar
-              </Text>
-            </View>
-            <View style={[styles.badgePill, { backgroundColor: MASTERY_CONFIG.unlearned.bg }]}>
-              <Text style={[styles.badgeText, { color: MASTERY_CONFIG.unlearned.color }]}>
-                ⚪ {stats.unlearned} Belum
-              </Text>
-            </View>
+          <View style={styles.avatar}>
+            <View style={[styles.avatarEye, { left: 13 }]} />
+            <View style={[styles.avatarEye, { right: 13 }]} />
+            <View style={styles.avatarSmile} />
+            <View style={[styles.avatarCheek, { left: 5 }]} />
+            <View style={[styles.avatarCheek, { right: 5 }]} />
           </View>
         </View>
 
-        {/* Filter Segmented Control */}
-        <View style={styles.filterRow}>
-          {[
+        <TouchableOpacity
+          style={styles.lessonCard}
+          activeOpacity={0.9}
+          onPress={() => navigation.navigate('KanaTab', { screen: 'LessonPath' })}
+        >
+          <View style={styles.lessonIcon}>
+            <Feather name="map" size={24} color={colors.white} />
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.lessonTitle}>Jalur Belajar</Text>
+            <Text style={styles.lessonSub}>
+              {Object.keys(lessonMap).length} dari {TOTAL_LESSONS} pelajaran selesai
+              {getActiveLesson(lessonMap)
+                ? ` · Unit ${getActiveLesson(lessonMap).unitNumber}: ${getActiveLesson(lessonMap).unitTitle}`
+                : ' · semua unit tuntas'}
+            </Text>
+            <View style={{ marginTop: 10 }}>
+              <ProgressBar
+                percent={(Object.keys(lessonMap).length / TOTAL_LESSONS) * 100}
+                color={colors.yellow}
+                height={8}
+                trackColor="rgba(255,255,255,0.35)"
+              />
+            </View>
+          </View>
+          <Feather name="arrow-right" size={21} color={colors.white} />
+        </TouchableOpacity>
+
+        <View style={styles.summaryCard}>
+          <View style={styles.ringOuter}>
+            <View
+              style={[
+                styles.ringProgress,
+                {
+                  borderTopColor: colors.blue,
+                  borderRightColor: stats.percentage > 25 ? colors.blue : colors.track,
+                  borderBottomColor: stats.percentage > 50 ? colors.blue : colors.track,
+                  borderLeftColor: stats.percentage > 75 ? colors.blue : colors.track,
+                  transform: [{ rotate: '-45deg' }],
+                },
+              ]}
+            />
+            <View style={styles.ringCenter}>
+              <Text style={styles.summaryPercent}>{stats.percentage}%</Text>
+              <Text style={styles.summaryPercentSub}>dikuasai</Text>
+            </View>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.summaryTotal}>Total {stats.total} karakter</Text>
+            {[
+              { label: 'Mahir', value: stats.mastered, dot: colors.green },
+              { label: 'Belajar', value: stats.learning, dot: '#F2A007' },
+              { label: 'Belum', value: stats.unlearned, dot: '#C7D8F8' },
+            ].map((row) => (
+              <View key={row.label} style={styles.statRow}>
+                <View style={[styles.statDot, { backgroundColor: row.dot }]} />
+                <Text style={styles.statLabel}>{row.label}</Text>
+                <Text style={styles.statValue}>{row.value}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+
+        <Segmented
+          value={filter}
+          onChange={setFilter}
+          options={[
             { id: 'all', label: 'Semua (92)' },
             { id: 'hiragana', label: 'Hiragana (46)' },
             { id: 'katakana', label: 'Katakana (46)' },
-          ].map((tab) => (
-            <TouchableOpacity
-              key={tab.id}
-              style={[styles.filterBtn, filter === tab.id && styles.filterBtnActive]}
-              onPress={() => setFilter(tab.id)}
-            >
-              <Text style={[styles.filterBtnText, filter === tab.id && styles.filterBtnTextActive]}>
-                {tab.label}
-              </Text>
-            </TouchableOpacity>
-          ))}
+          ]}
+        />
+
+        <View style={styles.gridHeader}>
+          <Text style={styles.gridTitle}>Koleksi Karakter</Text>
+          <Text style={styles.tapHint}>Ketuk untuk audio</Text>
         </View>
 
-        {/* Grid of Characters */}
-        <Text style={styles.gridSectionTitle}>Daftar Karakter ({allItems.length})</Text>
-        <Text style={styles.tapHint}>Ketuk karakter untuk mendengar pengucapannya 🔊</Text>
+        {loading ? (
+          <ActivityIndicator size="large" color={colors.blue} style={{ marginTop: 30 }} />
+        ) : (
+          <View style={styles.charGrid}>
+            {allItems.map((item) => {
+              const level = progressMap[item.key]?.mastery || getMasteryLevel(progressMap[item.key]) || 'unlearned';
+              const cfg = STATUS_STYLE[level] || STATUS_STYLE.unlearned;
+              const itemStat = progressMap[item.key] || { attempts: 0, streak: 0 };
+              return (
+                <TouchableOpacity
+                  key={item.key}
+                  style={[styles.charBox, { backgroundColor: cfg.bg, borderColor: cfg.border }]}
+                  onPress={() => playSound(item)}
+                  activeOpacity={0.7}
+                >
+                  <View style={[styles.charDot, { backgroundColor: cfg.dot }]} />
+                  <Text style={styles.boxChar}>{item.char}</Text>
+                  <Text style={[styles.boxRomaji, { color: cfg.romaji }]}>{item.romaji}</Text>
+                  {itemStat.attempts > 0 && itemStat.streak > 1 && (
+                    <View style={styles.boxStreak}>
+                      <Feather name="zap" size={9} color="#C98A00" />
+                      <Text style={styles.boxStreakText}>{itemStat.streak}</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
 
-        <View style={styles.charGrid}>
-          {allItems.map((item) => {
-            const level = progressMap[item.key]?.mastery || getMasteryLevel(progressMap[item.key]) || 'unlearned';
-            const config = MASTERY_CONFIG[level] || MASTERY_CONFIG.unlearned;
-            const itemStat = progressMap[item.key] || { attempts: 0, streak: 0 };
-
-            return (
-              <TouchableOpacity
-                key={item.key}
-                style={[styles.charBox, { borderColor: config.color }]}
-                onPress={() => playSound(item)}
-                activeOpacity={0.7}
-              >
-                <View style={[styles.charIndicator, { backgroundColor: config.color }]} />
-                <Text style={styles.boxChar}>{item.char}</Text>
-                <Text style={styles.boxRomaji}>{item.romaji}</Text>
-                {itemStat.attempts > 0 && (
-                  <Text style={styles.boxStreak}>🔥{itemStat.streak}</Text>
-                )}
-              </TouchableOpacity>
-            );
-          })}
+        <View style={styles.legendRow}>
+          <View style={styles.legendItem}><View style={[styles.statDot, { backgroundColor: colors.green }]} /><Text style={styles.legendText}>Mahir</Text></View>
+          <View style={styles.legendItem}><View style={[styles.statDot, { backgroundColor: '#F2A007' }]} /><Text style={styles.legendText}>Sedang belajar</Text></View>
+          <View style={styles.legendItem}><View style={[styles.statDot, { backgroundColor: '#C7D8F8' }]} /><Text style={styles.legendText}>Belum dipelajari</Text></View>
         </View>
 
-        {/* Footer Actions */}
-        <View style={styles.footerRow}>
-          <TouchableOpacity style={styles.resetBtn} onPress={handleReset}>
-            <Text style={styles.resetBtnText}>Reset Riwayat Progress</Text>
-          </TouchableOpacity>
-        </View>
+        <TouchableOpacity style={styles.resetBtn} onPress={handleReset} activeOpacity={0.8}>
+          <Text style={styles.resetBtnText}>Reset Riwayat Progres</Text>
+        </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#f8fafc' },
-  header: {
-    backgroundColor: '#fff',
-    paddingVertical: 14,
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e2e8f0',
+  safe: { flex: 1, backgroundColor: colors.bg },
+  body: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: TAB_BAR_CLEARANCE },
+  header: { flexDirection: 'row', alignItems: 'center', marginBottom: 18 },
+  headerTitle: { fontSize: 30, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink },
+  headerSub: { fontSize: 13, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.muted, marginTop: 2 },
+  avatar: { width: 50, height: 50, borderRadius: 25, backgroundColor: colors.yellow, ...shadowSmall },
+  avatarEye: { position: 'absolute', top: 18, width: 5, height: 8, borderRadius: 3, backgroundColor: colors.ink },
+  avatarSmile: {
+    position: 'absolute', alignSelf: 'center', top: 22, width: 18, height: 13, borderRadius: 9,
+    borderBottomWidth: 2.5, borderColor: colors.ink,
   },
-  headerTitle: { fontSize: 18, fontWeight: '700', color: '#1e293b' },
-  body: { padding: 20 },
+  avatarCheek: { position: 'absolute', top: 28, width: 8, height: 5, borderRadius: 3, backgroundColor: '#FF9EBB' },
 
+  lessonCard: {
+    backgroundColor: colors.blue, borderRadius: 32, padding: 20,
+    flexDirection: 'row', alignItems: 'center', gap: 15, marginBottom: 18, ...shadow,
+  },
+  lessonIcon: { width: 54, height: 54, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.22)', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  lessonTitle: { fontSize: 18, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.white },
+  lessonSub: { fontSize: 12, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: 'rgba(255,255,255,0.92)', marginTop: 3, lineHeight: 17 },
   summaryCard: {
-    backgroundColor: '#fff',
-    borderRadius: 20,
-    padding: 20,
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 2,
+    backgroundColor: colors.white, borderRadius: 32, padding: 22,
+    flexDirection: 'row', alignItems: 'center', gap: 22, marginBottom: 18, ...shadow,
   },
-  summaryTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
+  ringOuter: { width: 118, height: 118, alignItems: 'center', justifyContent: 'center' },
+  ringProgress: {
+    position: 'absolute', width: 118, height: 118, borderRadius: 59,
+    borderWidth: 13, borderColor: colors.track,
   },
-  summaryHeading: { fontSize: 16, fontWeight: '700', color: '#1e293b' },
-  summaryPercent: { fontSize: 24, fontWeight: '800', color: '#16a34a' },
-  barContainer: {
-    height: 10,
-    backgroundColor: '#e2e8f0',
-    borderRadius: 5,
-    overflow: 'hidden',
-    marginBottom: 16,
-  },
-  barFill: { height: '100%', backgroundColor: '#16a34a', borderRadius: 5 },
-  badgeRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
-  badgePill: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  badgeText: { fontSize: 12, fontWeight: '700' },
+  ringCenter: { alignItems: 'center' },
+  summaryPercent: { fontSize: 27, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink },
+  summaryPercentSub: { fontSize: 11, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.muted },
+  summaryTotal: { fontSize: 14, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.muted, marginBottom: 12 },
+  statRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
+  statDot: { width: 11, height: 11, borderRadius: 6, marginRight: 10 },
+  statLabel: { flex: 1, fontSize: 15, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.ink },
+  statValue: { fontSize: 16, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink },
 
-  filterRow: {
-    flexDirection: 'row',
-    backgroundColor: '#f1f5f9',
-    borderRadius: 14,
-    padding: 4,
-    marginBottom: 20,
-    gap: 4,
+  gridHeader: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline',
+    marginTop: 24, marginBottom: 14,
   },
-  filterBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    alignItems: 'center',
-    borderRadius: 10,
-  },
-  filterBtnActive: { backgroundColor: '#fff', elevation: 1 },
-  filterBtnText: { fontSize: 13, fontWeight: '600', color: '#64748b' },
-  filterBtnTextActive: { color: '#0f172a', fontWeight: '700' },
+  gridTitle: { fontSize: 20, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink },
+  tapHint: { fontSize: 12, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.faint },
 
-  gridSectionTitle: { fontSize: 16, fontWeight: '700', color: '#1e293b', marginBottom: 2 },
-  tapHint: { fontSize: 12, color: '#94a3b8', marginBottom: 14 },
-
-  charGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    justifyContent: 'flex-start',
-  },
+  charGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 11 },
   charBox: {
-    width: '18%',
-    aspectRatio: 0.85,
-    backgroundColor: '#fff',
-    borderRadius: 14,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1.5,
-    position: 'relative',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 2,
-    elevation: 1,
+    width: '22%', flexGrow: 1, aspectRatio: 0.92, borderRadius: 24,
+    justifyContent: 'center', alignItems: 'center', borderWidth: 2, position: 'relative',
   },
-  charIndicator: {
-    position: 'absolute',
-    top: 5,
-    right: 5,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  boxChar: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: '#0f172a',
-    includeFontPadding: false,
-  },
-  boxRomaji: {
-    fontSize: 11,
-    color: '#64748b',
-    fontWeight: '600',
-    marginTop: 2,
-  },
+  charDot: { position: 'absolute', top: 10, right: 10, width: 9, height: 9, borderRadius: 5 },
+  boxChar: { fontSize: 31, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: colors.ink, includeFontPadding: false },
+  boxRomaji: { fontSize: 12, fontWeight: '700', fontFamily: 'Figtree_700Bold', marginTop: 3 },
   boxStreak: {
-    fontSize: 9,
-    color: '#d97706',
-    fontWeight: '700',
-    position: 'absolute',
-    bottom: 2,
+    position: 'absolute', bottom: 5, flexDirection: 'row', alignItems: 'center', gap: 1,
   },
+  boxStreakText: { fontSize: 9, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold', color: '#C98A00' },
 
-  footerRow: {
-    marginTop: 30,
-    marginBottom: 20,
-    alignItems: 'center',
-  },
+  legendRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginTop: 18 },
+  legendItem: { flexDirection: 'row', alignItems: 'center' },
+  legendText: { fontSize: 12, fontWeight: '600', fontFamily: 'Figtree_600SemiBold', color: colors.muted, marginLeft: -4 },
+
   resetBtn: {
-    paddingVertical: 10,
-    paddingHorizontal: 20,
+    marginTop: 28, alignSelf: 'center', paddingVertical: 12, paddingHorizontal: 22,
+    borderRadius: radius.pill, backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.pink,
   },
-  resetBtnText: { color: '#ef4444', fontSize: 13, fontWeight: '600' },
+  resetBtnText: { color: colors.rose, fontSize: 13, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
 });

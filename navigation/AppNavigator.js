@@ -1,6 +1,9 @@
 import React from 'react';
-import { Text, StyleSheet, Platform } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { colors, radius } from '../components/theme';
+import { NavigationContainer, getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
@@ -13,6 +16,12 @@ import QuizScreen from '../screens/QuizScreen';
 import ProgressScreen from '../screens/ProgressScreen';
 import KanaPracticeScreen from '../screens/KanaPracticeScreen';
 import KatakanaWordsScreen from '../screens/KatakanaWordsScreen';
+import ProfileScreen from '../screens/ProfileScreen';
+import CompanionScreen from '../screens/CompanionScreen';
+import MissionsScreen from '../screens/MissionsScreen';
+import SettingsScreen from '../screens/SettingsScreen';
+import LessonPathScreen from '../screens/LessonPathScreen';
+import LessonScreen from '../screens/LessonScreen';
 
 // Kotoba Screens
 import KotobaListScreen from '../screens/Kotoba/KotobaListScreen';
@@ -43,6 +52,12 @@ function KanaStack() {
       <Stack.Screen name="QuizSetup" component={QuizSetupScreen} />
       <Stack.Screen name="QuizPlay" component={QuizScreen} />
       <Stack.Screen name="KotobaDetail" component={KotobaDetailScreen} />
+      <Stack.Screen name="Profile" component={ProfileScreen} />
+      <Stack.Screen name="Companion" component={CompanionScreen} />
+      <Stack.Screen name="Missions" component={MissionsScreen} />
+      <Stack.Screen name="Settings" component={SettingsScreen} />
+      <Stack.Screen name="LessonPath" component={LessonPathScreen} />
+      <Stack.Screen name="Lesson" component={LessonScreen} />
     </Stack.Navigator>
   );
 }
@@ -73,57 +88,94 @@ function JLPTStack() {
   );
 }
 
+const TAB_META = {
+  KanaTab: { label: 'Kana', icon: 'layers' },
+  KotobaTab: { label: 'Kotoba', icon: 'book-open' },
+  JLPTTab: { label: 'JLPT', icon: 'award' },
+  ProgressTab: { label: 'Progres', icon: 'bar-chart-2' },
+};
+
+const HIDE_TAB_BAR_ON = ['SessionSetup', 'Flashcard', 'QuizPlay', 'KotobaFlashcard', 'MinnaFlashcard', 'MinnaQuiz', 'JLPTPractice', 'JLPTMockTest', 'JLPTResult', 'Lesson'];
+
+function FloatingTabBar({ state, navigation }) {
+  const insets = useSafeAreaInsets();
+  const focusedRoute = state.routes[state.index];
+  const nestedRoute = getFocusedRouteNameFromRoute(focusedRoute);
+  if (HIDE_TAB_BAR_ON.includes(nestedRoute)) return null;
+  return (
+    <View style={[styles.tabBarWrap, { bottom: Math.max(insets.bottom, 12) }]}>
+      <View style={styles.tabBar}>
+        {state.routes.map((route, index) => {
+          const focused = state.index === index;
+          const meta = TAB_META[route.name] || { label: route.name, icon: 'circle' };
+          const onPress = () => {
+            const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+            if (!focused && !event.defaultPrevented) navigation.navigate(route.name);
+          };
+          const onLongPress = () => navigation.emit({ type: 'tabLongPress', target: route.key });
+          return (
+            <TouchableOpacity
+              key={route.key}
+              accessibilityRole="button"
+              accessibilityState={focused ? { selected: true } : {}}
+              accessibilityLabel={meta.label}
+              onPress={onPress}
+              onLongPress={onLongPress}
+              activeOpacity={0.8}
+              style={[styles.tabItem, focused && styles.tabItemActive]}
+            >
+              <Feather name={meta.icon} size={23} color={focused ? colors.blue : colors.faint} />
+              <Text style={[styles.tabLabel, focused && styles.tabLabelActive]}>{meta.label}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 export default function AppNavigator() {
   return (
     <NavigationContainer>
       <Tab.Navigator
-        screenOptions={({ route }) => ({
-          headerShown: false,
-          tabBarActiveTintColor: '#2563eb',
-          tabBarInactiveTintColor: '#94a3b8',
-          tabBarStyle: styles.tabBar,
-          tabBarLabelStyle: styles.tabLabel,
-          tabBarIcon: ({ focused }) => {
-            const icons = {
-              KanaTab: '🎴',
-              KotobaTab: '📖',
-              JLPTTab: '🏆',
-              ProgressTab: '📊',
-            };
-            return (
-              <Text style={{ fontSize: 20, textAlign: 'center' }}>
-                {icons[route.name] || '•'}
-              </Text>
-            );
-          },
-        })}
+        screenOptions={{ headerShown: false }}
+        tabBar={(props) => <FloatingTabBar {...props} />}
       >
         <Tab.Screen name="KanaTab" component={KanaStack} options={{ tabBarLabel: 'Kana' }} />
         <Tab.Screen name="KotobaTab" component={KotobaStack} options={{ tabBarLabel: 'Kotoba' }} />
         <Tab.Screen name="JLPTTab" component={JLPTStack} options={{ tabBarLabel: 'JLPT' }} />
-        <Tab.Screen name="ProgressTab" component={ProgressScreen} options={{ tabBarLabel: 'Progress' }} />
+        <Tab.Screen name="ProgressTab" component={ProgressScreen} options={{ tabBarLabel: 'Progres' }} />
       </Tab.Navigator>
     </NavigationContainer>
   );
 }
 
 const styles = StyleSheet.create({
+  tabBarWrap: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+  },
   tabBar: {
-    height: Platform.OS === 'ios' ? 62 : 56,
-    paddingBottom: Platform.OS === 'ios' ? 12 : 6,
-    paddingTop: 4,
-    backgroundColor: '#fff',
-    borderTopWidth: 1,
-    borderTopColor: '#f1f5f9',
-    elevation: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
+    flexDirection: 'row',
+    backgroundColor: colors.white,
+    borderRadius: 36,
+    padding: 8,
+    shadowColor: colors.blue,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.14,
+    shadowRadius: 22,
+    elevation: 10,
   },
-  tabLabel: {
-    fontSize: 11,
-    fontWeight: '600',
+  tabItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 9,
+    borderRadius: radius.pill,
+    gap: 2,
   },
+  tabItemActive: { backgroundColor: colors.lightBlue },
+  tabLabel: { fontSize: 11, fontWeight: '700', fontFamily: 'Figtree_700Bold', color: colors.faint },
+  tabLabelActive: { color: colors.blue, fontWeight: '800', fontFamily: 'Figtree_800ExtraBold' },
 });
-
